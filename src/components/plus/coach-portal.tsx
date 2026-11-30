@@ -10,6 +10,7 @@ import {
   scopeKey,
   type ExportScope,
 } from "@/lib/plus/export-file";
+import { DribbleLog } from "@/components/plus/dribble-log";
 import { formatHeight } from "@/lib/jump-math";
 import type { RosterExport } from "@/lib/plus/roster-export";
 import {
@@ -54,6 +55,7 @@ export function CoachPortal() {
   const [exportScope, setExportScope] = useState<ExportScope>({ kind: "all" });
   const [readyFile, setReadyFile] = useState<ReadyFile | null>(null);
   const [revision, setRevision] = useState(0);
+  const [log, setLog] = useState<"jumps" | "dribbles">("jumps");
   const exportCache = useRef<{ key: string; data: RosterExport } | null>(null);
   const readyRef = useRef<ReadyFile | null>(null);
   const viewScope = scopeForView(groupFilter, selected);
@@ -523,9 +525,6 @@ export function CoachPortal() {
           <>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">
-                  Jump log
-                </p>
                 <h2 className="font-display text-2xl font-extrabold tracking-wide">
                   {players.find((p) => p.id === selected)?.name ?? "Player"}
                 </h2>
@@ -551,6 +550,35 @@ export function CoachPortal() {
                 </Button>
               </div>
             </div>
+            <div className="mt-3 flex gap-2" role="tablist" aria-label="Player log">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={log === "jumps"}
+                className={
+                  log === "jumps"
+                    ? "h-9 rounded-md bg-primary px-3 text-sm font-semibold text-primary-fg"
+                    : "h-9 rounded-md bg-bg px-3 text-sm font-semibold text-muted"
+                }
+                onClick={() => setLog("jumps")}
+              >
+                Jumps
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={log === "dribbles"}
+                data-testid="plus-dribble-tab"
+                className={
+                  log === "dribbles"
+                    ? "h-9 rounded-md bg-[#ff6a1a] px-3 text-sm font-semibold text-[#1a0d06]"
+                    : "h-9 rounded-md bg-bg px-3 text-sm font-semibold text-muted"
+                }
+                onClick={() => setLog("dribbles")}
+              >
+                Dribble Lab
+              </button>
+            </div>
             {editing ? (
               <form onSubmit={(e) => void onSavePlayer(e)} className="mt-3 flex flex-col gap-2">
                 <input
@@ -575,7 +603,12 @@ export function CoachPortal() {
                 </div>
               </form>
             ) : null}
-            {jumps.length === 0 ? (
+            {log === "dribbles" && selected != null ? (
+              <DribbleLog
+                playerId={selected}
+                playerName={players.find((p) => p.id === selected)?.name ?? "Player"}
+              />
+            ) : jumps.length === 0 ? (
               <p className="mt-4 text-sm text-muted">
                 No jumps yet. Measure on the home page, then save to this player.
               </p>

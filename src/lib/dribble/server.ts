@@ -1,0 +1,35 @@
+import { createServerFn } from "@tanstack/react-start";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql } from "@/lib/db";
+import { parseDribbleSession, type DribbleHistory } from "@/lib/dribble/history-model";
+import { readDribbleHistory, writeDribbleSession } from "@/lib/dribble/history";
+
+export type { DribbleBest, DribbleHistory, DribbleSessionRow } from "@/lib/dribble/history-model";
+
+export const listDribbleHistory = createServerFn({ method: "POST" })
+  .validator((playerId: number) => {
+    if (!Number.isInteger(playerId) || playerId <= 0) throw new Error("Unknown player.");
+    return playerId;
+  })
+  .middleware([authMiddleware])
+  .handler(async ({ context, data: playerId }): Promise<DribbleHistory> => {
+    const sql = await getSql();
+    return readDribbleHistory(sql, context.userId, playerId);
+  });
+
+export const saveDribbleSession = createServerFn({ method: "POST" })
+  .validator(
+    (input: {
+      playerId: number;
+      drill: string;
+      hits: number;
+      averageSplitMs?: number | null;
+      fastestSplitMs?: number | null;
+      durationMs: number;
+    }) => parseDribbleSession(input),
+  )
+  .middleware([authMiddleware])
+  .handler(async ({ context, data }) => {
+    const sql = await getSql();
+    return writeDribbleSession(sql, context.userId, data);
+  });

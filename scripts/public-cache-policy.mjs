@@ -35,18 +35,19 @@ const EXACT_FUNCTION_PATHS = new Set([
   "/terms",
   "/login",
   "/plus",
+  "/dribble",
   "/admin",
 ]);
 
 /** Public marketing/app shells. Same HTML for every visitor (account UI loads in the browser). */
-const PUBLIC_DOCUMENTS = new Set(["/", "/privacy", "/terms", "/login", "/plus"]);
+const PUBLIC_DOCUMENTS = new Set(["/", "/privacy", "/terms", "/login", "/plus", "/dribble"]);
 
 /**
  * Vercel Build Output route `src`. Homepage is the empty alternative.
  * Keep in lockstep with `isFunctionPath` — the test fails if they disagree.
  */
 export const FUNCTION_PATH_SRC =
-  "^/(?:(?:privacy|terms|login|plus|admin)/?|join/[^/]+/?|api/auth(?:/.*)?|_serverFn(?:/.*)?|__grok(?:/.*)?|_vercel(?:/.*)?|)$";
+  "^/(?:(?:privacy|terms|login|plus|dribble|admin)/?|join/[^/]+/?|api/auth(?:/.*)?|_serverFn(?:/.*)?|__grok(?:/.*)?|_vercel(?:/.*)?|)$";
 
 /**
  * @param {string} pathname

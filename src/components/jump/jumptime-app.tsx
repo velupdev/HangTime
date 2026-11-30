@@ -440,6 +440,12 @@ export function HangTimeApp() {
           ) : (
             <>
               <Link
+                to="/dribble"
+                className="inline-flex h-11 min-h-11 items-center rounded-md bg-[#ff6a1a] px-4 text-sm font-semibold text-[#1a0d06]"
+              >
+                Dribble Lab
+              </Link>
+              <Link
                 to="/plus"
                 className="inline-flex h-11 min-h-11 items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-fg"
               >

@@ -52,6 +52,12 @@ function PlusPage() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Link
+            to="/dribble"
+            className="inline-flex h-11 min-h-11 items-center rounded-md bg-[#ff6a1a] px-4 text-sm font-semibold text-[#1a0d06]"
+          >
+            Dribble Lab
+          </Link>
+          <Link
             to="/"
             className="inline-flex h-11 min-h-11 items-center rounded-md px-3 text-sm font-semibold text-muted hover:text-fg"
           >

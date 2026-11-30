@@ -1,0 +1,1009 @@
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import { HelpDialog } from "@/components/dribble/HelpDialog";
+import { HomeScreen } from "@/components/dribble/HomeScreen";
+import { SessionChrome } from "@/components/dribble/SessionChrome";
+import { playBounce, playHit, primeAudio } from "@/lib/dribble/beep";
+import { ARM_MS, CHALLENGE_MS, armLabel, challengeSecondsLeft } from "@/lib/dribble/challenge";
+import { openCamera, stopStream, type Facing } from "@/lib/dribble/camera";
+import { cssColor, ORANGE_BALL, sampleIsSkin, type ColorTarget } from "@/lib/dribble/color";
+import {
+  DEFAULT_ZONES,
+  DRILL_INFO,
+  DrillRound,
+  circleHitsRect,
+  formatSplit,
+  placeBox,
+  targetLabel,
+  type DrillId,
+  type NormRect,
+  type ZoneLayout,
+} from "@/lib/dribble/drills";
+import { DemoWorld, drawDemoFrame } from "@/lib/dribble/demoWorld";
+import { challengeBest, drillRecordBests, type DribbleHistory } from "@/lib/dribble/history-model";
+import { saveDribbleSession } from "@/lib/dribble/server";
+import {
+  isBetterScore,
+  loadTuning,
+  saveTuning,
+  type BestRecord,
+  type DrillRecord,
+  type Tuning,
+} from "@/lib/dribble/storage";
+import type { PlayerRow } from "@/lib/plus/server";
+import type { CameraState, SessionMode, SessionPhase } from "@/lib/dribble/status";
+import {
+  EMPTY_HUD,
+  VisionSession,
+  type HudSnapshot,
+  type VisionSettings,
+} from "@/lib/dribble/visionSession";
+import { releaseWakeLock, requestWakeLock } from "@/lib/dribble/wakeLock";
+import { cn } from "@/lib/utils";
+
+function ensureDemoCanvas(current: HTMLCanvasElement | null): HTMLCanvasElement {
+  if (current) return current;
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 360;
+  return canvas;
+}
+
+export type DribbleLabProps = {
+  playerId: number;
+  playerName: string;
+  players: PlayerRow[];
+  onSelectPlayer: (id: number) => void;
+  history: DribbleHistory;
+  onSaved: () => void;
+};
+
+export default function DribbleLab({
+  playerId,
+  playerName,
+  players,
+  onSelectPlayer,
+  history,
+  onSaved,
+}: DribbleLabProps) {
+  const [screen, setScreen] = useState<"home" | "session">("home");
+  const [mode, setMode] = useState<SessionMode>("camera");
+  const [cameraState, setCameraState] = useState<CameraState>("off");
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [fellBack, setFellBack] = useState(false);
+  const [actualFacing, setActualFacing] = useState<Facing>("user");
+  const [wakeHeld, setWakeHeld] = useState(false);
+  const [count, setCount] = useState(0);
+  const [counting, setCounting] = useState(false);
+  const [phase, setPhase] = useState<SessionPhase>("idle");
+  const [secondsLeft, setSecondsLeft] = useState(30);
+  const [armText, setArmText] = useState("3");
+  const [showGo, setShowGo] = useState(false);
+  const [best, setBest] = useState<BestRecord | null>(() => challengeBest(history.bests));
+  const [finalScore, setFinalScore] = useState(0);
+  const [improved, setImproved] = useState(false);
+  const [previousBest, setPreviousBest] = useState<number | null>(null);
+  const [target, setTarget] = useState<ColorTarget>(ORANGE_BALL);
+  const [calibrated, setCalibrated] = useState(false);
+  const [armTap, setArmTap] = useState(false);
+  const [tune, setTune] = useState<Tuning>(loadTuning);
+  const [debug, setDebug] = useState(false);
+  const [sound, setSound] = useState(true);
+  const [hud, setHud] = useState<HudSnapshot>(EMPTY_HUD);
+  const [demoTruth, setDemoTruth] = useState<number | null>(null);
+  const [truthBase, setTruthBase] = useState(0);
+  const [tapMessage, setTapMessage] = useState<string | null>(null);
+  const [colorOpen, setColorOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [drillOpen, setDrillOpen] = useState(false);
+  const [swapSides, setSwapSides] = useState(false);
+  const [zones, setZones] = useState<ZoneLayout>(DEFAULT_ZONES);
+  const [drillBests, setDrillBests] = useState(() => drillRecordBests(history.bests));
+  const [saveNote, setSaveNote] = useState<string | null>(null);
+  const [drillView, setDrillView] = useState<{
+    box: NormRect;
+    label: string;
+    hits: number;
+    averageMs: number | null;
+    bestSplitMs: number | null;
+    lastSplitMs: number | null;
+    flash: number;
+  } | null>(null);
+  const [drillResult, setDrillResult] = useState<{
+    id: DrillId;
+    hits: number;
+    averageMs: number | null;
+    bestSplitMs: number | null;
+    improvedHits: boolean;
+    improvedSplit: boolean;
+    savedHits: number;
+  } | null>(null);
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const maskRef = useRef<HTMLCanvasElement>(null);
+  const sparkRef = useRef<HTMLCanvasElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const sentinelRef = useRef<WakeLockSentinel | null>(null);
+  const sessionRef = useRef<VisionSession | null>(null);
+  const worldRef = useRef<DemoWorld | null>(null);
+  const demoCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cameraGen = useRef(0);
+  const countRef = useRef(0);
+  const bestRef = useRef(best);
+  const phaseRef = useRef<SessionPhase>("idle");
+  const modeRef = useRef<SessionMode>("camera");
+  const screenRef = useRef<"home" | "session">("home");
+  const armTapRef = useRef(false);
+  const soundRef = useRef(true);
+  const armStartRef = useRef(0);
+  const armTextRef = useRef("3");
+  const challengeStartRef = useRef(0);
+  const challengeEndRef = useRef(0);
+  const secondsRef = useRef(30);
+  const showGoRef = useRef(false);
+  const tapTimer = useRef(0);
+  const settingsRef = useRef<VisionSettings>({
+    target: ORANGE_BALL,
+    toleranceLevel: tune.tolerance,
+    minAmplitudePx: tune.amplitude,
+    cooldownMs: tune.cooldown,
+    counting: false,
+    debug: false,
+    mirrored: false,
+  });
+  const readSourceRef = useRef<() => Parameters<VisionSession["tick"]>[1]>(() => null);
+  const onFrameRef = useRef<(now: number) => void>(() => {});
+  const onBounceRef = useRef<() => void>(() => {});
+  const onHudRef = useRef<(hud: HudSnapshot) => void>(() => {});
+  const onPrimaryRef = useRef<() => void>(() => {});
+  const onBallRef = useRef<
+    (
+      ball: { x: number; y: number; r: number } | null,
+      stageW: number,
+      stageH: number,
+      now: number,
+    ) => void
+  >(() => {});
+  const stopCameraRef = useRef<() => void>(() => {});
+  const drillRef = useRef<DrillRound | null>(null);
+  const drillIdRef = useRef<DrillId | null>(null);
+  const roundKindRef = useRef<"challenge" | "drill">("challenge");
+  const [roundKind, setRoundKindState] = useState<"challenge" | "drill">("challenge");
+  const swapRef = useRef(false);
+  const zonesRef = useRef<ZoneLayout>(DEFAULT_ZONES);
+  const drillBestsRef = useRef<Partial<Record<DrillId, DrillRecord>>>({});
+  const playerIdRef = useRef(playerId);
+  const onSavedRef = useRef(onSaved);
+  const drillPaintRef = useRef(0);
+  const flashRef = useRef(0);
+  const wakeGen = useRef(0);
+
+  function setRoundKind(kind: "challenge" | "drill") {
+    roundKindRef.current = kind;
+    setRoundKindState(kind);
+  }
+
+  function note(message: string | null) {
+    setTapMessage(message);
+    window.clearTimeout(tapTimer.current);
+    if (message) tapTimer.current = window.setTimeout(() => setTapMessage(null), 1600);
+  }
+
+  function ensureWorld() {
+    if (!worldRef.current) worldRef.current = new DemoWorld();
+    return worldRef.current;
+  }
+
+  function resetScore() {
+    countRef.current = 0;
+    setCount(0);
+  }
+
+  function setRunning(next: boolean) {
+    settingsRef.current.counting = next;
+    setCounting(next);
+  }
+
+  function stopCounting() {
+    setRunning(false);
+    showGoRef.current = false;
+    setShowGo(false);
+    phaseRef.current = "idle";
+    setPhase("idle");
+  }
+
+  function publishDrill(flash: boolean) {
+    const round = drillRef.current;
+    if (!round) return;
+    const step = round.step();
+    const box = placeBox(
+      step,
+      settingsRef.current.mirrored,
+      swapRef.current,
+      zonesRef.current,
+      null,
+    );
+    setDrillView({
+      box,
+      label: targetLabel(step),
+      hits: round.hits,
+      averageMs: round.averageSplitMs(),
+      bestSplitMs: round.bestSplitMs,
+      lastSplitMs: round.lastSplitMs(),
+      flash: flash ? Date.now() : (drillView?.flash ?? 0),
+    });
+  }
+
+  function persistRound(input: {
+    drill: DrillId | "challenge";
+    hits: number;
+    averageSplitMs: number | null;
+    fastestSplitMs: number | null;
+  }) {
+    setSaveNote(null);
+    void saveDribbleSession({
+      data: {
+        playerId: playerIdRef.current,
+        drill: input.drill,
+        hits: input.hits,
+        averageSplitMs: input.averageSplitMs,
+        fastestSplitMs: input.fastestSplitMs,
+        durationMs: CHALLENGE_MS,
+      },
+    })
+      .then(() => onSavedRef.current())
+      .catch((err: unknown) => {
+        setSaveNote(err instanceof Error ? err.message : "Could not save this round.");
+      });
+  }
+
+  function beginChallenge(now: number) {
+    if (phaseRef.current !== "arming") return;
+    if (roundKindRef.current === "drill") {
+      beginDrill(now);
+      return;
+    }
+    resetScore();
+    challengeStartRef.current = now;
+    challengeEndRef.current = now + CHALLENGE_MS;
+    secondsRef.current = 30;
+    setSecondsLeft(30);
+    showGoRef.current = true;
+    setShowGo(true);
+    setRunning(true);
+    phaseRef.current = "challenge";
+    setPhase("challenge");
+    sessionRef.current?.resetLock();
+    setTruthBase(worldRef.current?.truth ?? 0);
+  }
+
+  function finishChallenge() {
+    if (phaseRef.current !== "challenge") return;
+    setRunning(false);
+    showGoRef.current = false;
+    setShowGo(false);
+    phaseRef.current = "result";
+    setPhase("result");
+    const score = countRef.current;
+    setFinalScore(score);
+    const previous = bestRef.current?.score ?? null;
+    setPreviousBest(previous);
+    const better = isBetterScore(score, previous);
+    setImproved(better);
+    if (better) {
+      const record = { score, at: new Date().toISOString() };
+      bestRef.current = record;
+      setBest(record);
+    }
+    persistRound({
+      drill: "challenge",
+      hits: score,
+      averageSplitMs: null,
+      fastestSplitMs: null,
+    });
+  }
+
+  function beginDrill(now: number) {
+    const id = drillIdRef.current;
+    if (!id || phaseRef.current !== "arming") return;
+    drillRef.current = new DrillRound(id);
+    phaseRef.current = "drill";
+    setPhase("drill");
+    challengeStartRef.current = now;
+    challengeEndRef.current = now + CHALLENGE_MS;
+    secondsRef.current = 30;
+    setSecondsLeft(30);
+    showGoRef.current = true;
+    setShowGo(true);
+    publishDrill(false);
+  }
+
+  function finishDrill() {
+    if (phaseRef.current !== "drill") return;
+    showGoRef.current = false;
+    setShowGo(false);
+    phaseRef.current = "drill-result";
+    setPhase("drill-result");
+    const round = drillRef.current;
+    const id = drillIdRef.current;
+    if (!round || !id) return;
+    const previous = drillBestsRef.current[id];
+    const improvedHits = round.hits > (previous?.hits ?? 0);
+    const improvedSplit =
+      round.bestSplitMs != null &&
+      (previous?.bestSplit == null || round.bestSplitMs < previous.bestSplit);
+    const saved = {
+      hits: Math.max(previous?.hits ?? 0, round.hits),
+      bestSplit:
+        previous?.bestSplit == null
+          ? round.bestSplitMs
+          : round.bestSplitMs == null
+            ? previous.bestSplit
+            : Math.min(previous.bestSplit, round.bestSplitMs),
+      at: new Date().toISOString(),
+    };
+    const nextBests = { ...drillBestsRef.current, [id]: saved };
+    drillBestsRef.current = nextBests;
+    setDrillBests(nextBests);
+    setDrillResult({
+      id,
+      hits: round.hits,
+      averageMs: round.averageSplitMs(),
+      bestSplitMs: round.bestSplitMs,
+      improvedHits,
+      improvedSplit,
+      savedHits: saved.hits,
+    });
+    publishDrill(false);
+    persistRound({
+      drill: id,
+      hits: round.hits,
+      averageSplitMs: round.averageSplitMs(),
+      fastestSplitMs: round.bestSplitMs,
+    });
+  }
+
+  function startDrill(id: DrillId) {
+    if (!sourceReady) return;
+    if (phaseRef.current === "challenge" || phaseRef.current === "drill") return;
+    primeAudio();
+    setRoundKind("drill");
+    drillIdRef.current = id;
+    drillRef.current = new DrillRound(id);
+    setDrillResult(null);
+    setDrillOpen(false);
+    setRunning(false);
+    armStartRef.current = performance.now();
+    armTextRef.current = "3";
+    setArmText("3");
+    showGoRef.current = false;
+    setShowGo(false);
+    phaseRef.current = "arming";
+    setPhase("arming");
+    publishDrill(false);
+  }
+
+  function startFree() {
+    if (!sourceReady) return;
+    primeAudio();
+    sessionRef.current?.resetLock();
+    setRunning(true);
+    phaseRef.current = "free";
+    setPhase("free");
+    setTruthBase(worldRef.current?.truth ?? 0);
+  }
+
+  function startChallenge() {
+    if (!sourceReady) return;
+    if (
+      phaseRef.current === "arming" ||
+      phaseRef.current === "challenge" ||
+      phaseRef.current === "drill"
+    )
+      return;
+    primeAudio();
+    setRoundKind("challenge");
+    resetScore();
+    setRunning(false);
+    armStartRef.current = performance.now();
+    armTextRef.current = "3";
+    setArmText("3");
+    showGoRef.current = false;
+    setShowGo(false);
+    phaseRef.current = "arming";
+    setPhase("arming");
+    sessionRef.current?.resetLock();
+  }
+
+  function onPrimary() {
+    const phaseNow = phaseRef.current;
+    if (phaseNow === "arming" && roundKindRef.current === "drill") {
+      setRoundKind("challenge");
+      drillRef.current = null;
+      setDrillView(null);
+      stopCounting();
+      return;
+    }
+    if (phaseNow === "drill") {
+      finishDrill();
+      return;
+    }
+    if (phaseNow === "arming" || phaseNow === "free" || phaseNow === "challenge") {
+      stopCounting();
+      return;
+    }
+    startFree();
+  }
+
+  function stopCamera() {
+    cameraGen.current += 1;
+    stopStream(streamRef.current);
+    streamRef.current = null;
+    const video = videoRef.current;
+    if (video) video.srcObject = null;
+    setCameraState("off");
+    setFellBack(false);
+  }
+
+  async function holdWake() {
+    const gen = ++wakeGen.current;
+    const lock = await requestWakeLock();
+    if (gen !== wakeGen.current) {
+      await releaseWakeLock(lock);
+      return;
+    }
+    if (!lock) {
+      setWakeHeld(false);
+      return;
+    }
+    await releaseWakeLock(sentinelRef.current);
+    if (gen !== wakeGen.current) {
+      await releaseWakeLock(lock);
+      return;
+    }
+    sentinelRef.current = lock;
+    setWakeHeld(true);
+  }
+
+  async function startCamera(nextFacing: Facing, options?: { armColor?: boolean }) {
+    const gen = ++cameraGen.current;
+    setScreen("session");
+    screenRef.current = "session";
+    setMode("camera");
+    modeRef.current = "camera";
+    setCameraState("starting");
+    setCameraError(null);
+    primeAudio();
+    void holdWake();
+    try {
+      stopStream(streamRef.current);
+      const opened = await openCamera(nextFacing);
+      if (gen !== cameraGen.current) {
+        stopStream(opened.stream);
+        return;
+      }
+      streamRef.current = opened.stream;
+      const video = videoRef.current;
+      if (!video) {
+        stopStream(opened.stream);
+        return;
+      }
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = opened.stream;
+      await video.play();
+      if (gen !== cameraGen.current) {
+        stopStream(opened.stream);
+        return;
+      }
+      setActualFacing(opened.facing);
+      setFellBack(opened.fellBack);
+      setCameraState("on");
+      sessionRef.current?.resetMotion();
+      if (options?.armColor !== false) {
+        setColorOpen(false);
+        setArmTap(true);
+        armTapRef.current = true;
+      }
+    } catch (err) {
+      if (gen !== cameraGen.current) return;
+      setCameraState("error");
+      setCameraError(err instanceof Error ? err.message : "The camera didn't start.");
+    }
+  }
+
+  function startDemo() {
+    primeAudio();
+    void holdWake();
+    stopCamera();
+    ensureWorld().reset();
+    setDemoTruth(0);
+    setTruthBase(0);
+    setMode("demo");
+    modeRef.current = "demo";
+    setScreen("session");
+    screenRef.current = "session";
+    setCameraError(null);
+    setColorOpen(false);
+    setArmTap(false);
+    armTapRef.current = false;
+    sessionRef.current?.resetMotion();
+  }
+
+  function goHome() {
+    stopCamera();
+    void releaseWakeLock(sentinelRef.current);
+    sentinelRef.current = null;
+    setWakeHeld(false);
+    wakeGen.current += 1;
+    stopCounting();
+    setScreen("home");
+    screenRef.current = "home";
+    const canvas = overlayRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (canvas && ctx) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function onStagePointer(event: ReactPointerEvent<HTMLDivElement>) {
+    if (screenRef.current !== "session" || !armTapRef.current) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const sample = sessionRef.current?.sampleAt(x, y) ?? null;
+    sessionRef.current?.markTap(x, y, sample ? cssColor(sample.color) : null);
+    if (!sample) {
+      note("Tap the ball on your screen, right on the orange");
+      return;
+    }
+    if (sampleIsSkin(sample.color)) {
+      note("That looks like skin, tap the ball.");
+      return;
+    }
+    setTarget(sample.color);
+    setCalibrated(true);
+    setArmTap(false);
+    armTapRef.current = false;
+    note("That's the ball's color");
+    sessionRef.current?.lockAt(sample.x, sample.y);
+  }
+
+  const sourceReady = mode === "demo" || cameraState === "on";
+
+  useEffect(() => {
+    bestRef.current = best;
+    soundRef.current = sound;
+    screenRef.current = screen;
+    armTapRef.current = armTap;
+    modeRef.current = mode;
+    phaseRef.current = phase;
+    settingsRef.current = {
+      target,
+      toleranceLevel: tune.tolerance,
+      minAmplitudePx: tune.amplitude,
+      cooldownMs: tune.cooldown,
+      counting,
+      debug,
+      mirrored: mode === "demo" || actualFacing === "user",
+    };
+    swapRef.current = swapSides;
+    zonesRef.current = zones;
+    drillBestsRef.current = drillBests;
+    readSourceRef.current = () => {
+      if (modeRef.current === "demo") {
+        demoCanvasRef.current = ensureDemoCanvas(demoCanvasRef.current);
+        const canvas = demoCanvasRef.current;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return null;
+        const world = ensureWorld();
+        world.step(performance.now());
+        drawDemoFrame(ctx, world);
+        return { image: canvas, width: canvas.width, height: canvas.height, rotation: 0 };
+      }
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || video.videoWidth === 0) return null;
+      return { image: video, width: video.videoWidth, height: video.videoHeight, rotation: "auto" };
+    };
+    onPrimaryRef.current = onPrimary;
+    stopCameraRef.current = stopCamera;
+    onFrameRef.current = (now: number) => {
+      if (phaseRef.current === "arming") {
+        const elapsed = now - armStartRef.current;
+        const label = armLabel(elapsed);
+        if (label !== armTextRef.current) {
+          armTextRef.current = label;
+          setArmText(label);
+        }
+        if (elapsed >= ARM_MS) beginChallenge(now);
+        return;
+      }
+      if (phaseRef.current !== "challenge" && phaseRef.current !== "drill") return;
+      const left = challengeSecondsLeft(now, challengeEndRef.current);
+      if (left !== secondsRef.current) {
+        secondsRef.current = left;
+        setSecondsLeft(left);
+      }
+      const go = now - challengeStartRef.current < 450;
+      if (go !== showGoRef.current) {
+        showGoRef.current = go;
+        setShowGo(go);
+      }
+      if (left === 0) {
+        if (phaseRef.current === "drill") finishDrill();
+        else finishChallenge();
+      }
+    };
+    onBallRef.current = (ball, stageW, stageH, now) => {
+      const round = drillRef.current;
+      const phaseNow = phaseRef.current;
+      const showing =
+        round &&
+        (phaseNow === "drill" || (phaseNow === "arming" && roundKindRef.current === "drill"));
+      if (!showing || stageW < 2 || stageH < 2) return;
+      let step = round.step();
+      let box = placeBox(
+        step,
+        settingsRef.current.mirrored,
+        swapRef.current,
+        zonesRef.current,
+        null,
+      );
+      let scored = false;
+      if (phaseNow === "drill") {
+        const rect = { x: box.x * stageW, y: box.y * stageH, w: box.w * stageW, h: box.h * stageH };
+        const overlapping = ball ? circleHitsRect(ball.x, ball.y, ball.r, rect) : false;
+        scored = round.update(overlapping, now);
+        if (scored) {
+          step = round.step();
+          box = placeBox(
+            step,
+            settingsRef.current.mirrored,
+            swapRef.current,
+            zonesRef.current,
+            null,
+          );
+          if (soundRef.current) playHit();
+          try {
+            navigator.vibrate?.(18);
+          } catch {
+            // Vibration is optional.
+          }
+          flashRef.current += 1;
+        }
+      }
+      if (!scored && now - drillPaintRef.current < 200) return;
+      drillPaintRef.current = now;
+      setDrillView({
+        box,
+        label: targetLabel(step),
+        hits: round.hits,
+        averageMs: round.averageSplitMs(),
+        bestSplitMs: round.bestSplitMs,
+        lastSplitMs: round.lastSplitMs(),
+        flash: flashRef.current,
+      });
+    };
+    onBounceRef.current = () => {
+      if (!settingsRef.current.counting) return;
+      if (phaseRef.current === "challenge" && performance.now() >= challengeEndRef.current) return;
+      countRef.current += 1;
+      setCount(countRef.current);
+      if (soundRef.current) playBounce();
+      try {
+        navigator.vibrate?.(12);
+      } catch {
+        // Vibration is optional.
+      }
+    };
+    onHudRef.current = (next) => {
+      setHud(next);
+      if (modeRef.current === "demo") setDemoTruth(worldRef.current?.truth ?? 0);
+      else setDemoTruth(null);
+    };
+  });
+
+  useEffect(() => {
+    saveTuning(tune);
+  }, [tune]);
+
+  useEffect(() => {
+    playerIdRef.current = playerId;
+    onSavedRef.current = onSaved;
+  });
+
+  useEffect(() => {
+    const nextBest = challengeBest(history.bests);
+    const nextDrills = drillRecordBests(history.bests);
+    bestRef.current = nextBest;
+    drillBestsRef.current = nextDrills;
+    setBest(nextBest);
+    setDrillBests(nextDrills);
+  }, [playerId, history]);
+
+  useEffect(() => {
+    return () => stopCameraRef.current();
+  }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute("playsinline", "true");
+    video.setAttribute("webkit-playsinline", "true");
+  }, []);
+
+  useEffect(() => {
+    if (screen !== "session") return;
+    let raf = 0;
+    let stopped = false;
+    const loop = (now: number) => {
+      if (stopped) return;
+      if (!sessionRef.current) {
+        sessionRef.current = new VisionSession({
+          getOverlay: () => overlayRef.current,
+          getSettings: () => settingsRef.current,
+          getDebug: () => ({ mask: maskRef.current, spark: sparkRef.current }),
+          onBounce: () => onBounceRef.current(),
+          onHud: (next) => onHudRef.current(next),
+          onFrame: (nowFrame) => onFrameRef.current(nowFrame),
+          onBall: (ball, stageW, stageH, nowFrame) =>
+            onBallRef.current(ball, stageW, stageH, nowFrame),
+        });
+      }
+      sessionRef.current.tick(now, readSourceRef.current());
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [screen]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || event.repeat) return;
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === "BUTTON" || tag === "INPUT" || tag === "TEXTAREA") return;
+      event.preventDefault();
+      onPrimaryRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    const onHide = () => stopCameraRef.current();
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
+  }, []);
+
+  useEffect(() => {
+    if (screen !== "session") return;
+    const onVis = () => {
+      if (document.visibilityState !== "visible") return;
+      void requestWakeLock().then((lock) => {
+        if (!lock) return;
+        sentinelRef.current = lock;
+        setWakeHeld(true);
+      });
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [screen]);
+
+  useEffect(() => () => window.clearTimeout(tapTimer.current), []);
+
+  return (
+    <div className="relative h-dvh overflow-hidden bg-court text-paper">
+      <div className="absolute inset-0 touch-none" onPointerDown={onStagePointer}>
+        <video
+          ref={videoRef}
+          className={cn("pointer-events-none absolute inset-0 h-full w-full opacity-0")}
+          playsInline
+          muted
+          autoPlay
+          disablePictureInPicture
+        />
+        <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+      </div>
+      {screen === "home" ? (
+        <HomeScreen
+          best={best}
+          error={cameraError}
+          playerName={playerName}
+          players={players}
+          playerId={playerId}
+          recent={history.sessions}
+          onSelectPlayer={onSelectPlayer}
+          onCamera={() => void startCamera("user")}
+          onDemo={startDemo}
+          onHelp={() => setHelpOpen(true)}
+        />
+      ) : (
+        <SessionChrome
+          mode={mode}
+          cameraState={cameraState}
+          cameraError={cameraError}
+          fellBack={fellBack}
+          wakeHeld={wakeHeld}
+          phase={phase}
+          secondsLeft={secondsLeft}
+          armText={armText}
+          showGo={showGo}
+          best={best?.score ?? null}
+          finalScore={finalScore}
+          improved={improved}
+          previousBest={previousBest}
+          target={target}
+          calibrated={calibrated}
+          armTap={armTap}
+          tolerance={tune.tolerance}
+          amplitude={tune.amplitude}
+          cooldown={tune.cooldown}
+          debug={debug}
+          sound={sound}
+          hud={hud}
+          demoTruth={
+            mode === "demo" && demoTruth != null && (counting || count > 0)
+              ? Math.max(0, demoTruth - truthBase)
+              : null
+          }
+          tapMessage={tapMessage}
+          sourceReady={sourceReady}
+          colorOpen={colorOpen}
+          maskRef={maskRef}
+          sparkRef={sparkRef}
+          onHome={goHome}
+          onPrimary={onPrimary}
+          onChallenge={startChallenge}
+          onReset={() => {
+            resetScore();
+            stopCounting();
+            sessionRef.current?.resetLock();
+            if (modeRef.current === "demo") {
+              ensureWorld().reset();
+              setDemoTruth(0);
+              setTruthBase(0);
+            }
+          }}
+          onFlip={() =>
+            void startCamera(actualFacing === "environment" ? "user" : "environment", {
+              armColor: false,
+            })
+          }
+          onToggleColor={() => {
+            setColorOpen((open) => {
+              const next = !open;
+              if (next) {
+                setDebug(false);
+                setArmTap(true);
+                armTapRef.current = true;
+              }
+              return next;
+            });
+          }}
+          onToggleDebug={() => {
+            setDebug((open) => {
+              const next = !open;
+              if (next) setColorOpen(false);
+              return next;
+            });
+          }}
+          onToggleSound={() => {
+            setSound((value) => !value);
+            primeAudio();
+          }}
+          onTolerance={(value) => {
+            setTune((current) => ({ ...current, tolerance: value }));
+            sessionRef.current?.resetLock();
+          }}
+          onAmplitude={(value) => setTune((current) => ({ ...current, amplitude: value }))}
+          onCooldown={(value) => setTune((current) => ({ ...current, cooldown: value }))}
+          onUseOrange={() => {
+            setTarget(ORANGE_BALL);
+            setCalibrated(false);
+            setArmTap(true);
+            armTapRef.current = true;
+            sessionRef.current?.resetLock();
+          }}
+          onCloseColor={() => {
+            setColorOpen(false);
+            setArmTap(false);
+            armTapRef.current = false;
+          }}
+          onRetryCamera={() => void startCamera("user")}
+          onStartDemo={startDemo}
+          onAgain={startChallenge}
+          onDone={stopCounting}
+          onHelp={() => setHelpOpen(true)}
+          saveNote={saveNote}
+          heroLabel={
+            roundKind === "drill" &&
+            (phase === "arming" || phase === "drill" || phase === "drill-result")
+              ? "Hits"
+              : "Dribbles"
+          }
+          heroValue={
+            roundKind === "drill" &&
+            (phase === "arming" || phase === "drill" || phase === "drill-result")
+              ? (drillView?.hits ?? 0)
+              : count
+          }
+          drill={{
+            open: drillOpen,
+            showBox:
+              roundKind === "drill" &&
+              (phase === "arming" || phase === "drill") &&
+              drillView != null,
+            box: drillView?.box ?? null,
+            label: drillView?.label ?? "",
+            hits: drillView?.hits ?? 0,
+            average: formatSplit(drillView?.averageMs ?? null),
+            best: formatSplit(drillView?.bestSplitMs ?? null),
+            last: formatSplit(drillView?.lastSplitMs ?? null),
+            flash: drillView?.flash ?? 0,
+            swap: swapSides,
+            floorY: zones.floorY,
+            hipY: zones.hipY,
+            bests: drillBests,
+            result:
+              phase === "drill-result" && drillResult
+                ? {
+                    name: DRILL_INFO[drillResult.id].name,
+                    hits: drillResult.hits,
+                    average: formatSplit(drillResult.averageMs),
+                    bestSplit: formatSplit(drillResult.bestSplitMs),
+                    improvedHits: drillResult.improvedHits,
+                    improvedSplit: drillResult.improvedSplit,
+                    savedHits: drillResult.savedHits,
+                    note: saveNote,
+                  }
+                : null,
+            onOpen: () => {
+              setDrillOpen((open) => !open);
+              setColorOpen(false);
+              setDebug(false);
+            },
+            onClose: () => setDrillOpen(false),
+            onStart: startDrill,
+            onSwap: () => {
+              setSwapSides((value) => {
+                swapRef.current = !value;
+                return !value;
+              });
+            },
+            onFloor: (value) => {
+              setZones((current) => {
+                const next = { ...current, floorY: value };
+                zonesRef.current = next;
+                return next;
+              });
+            },
+            onHip: (value) => {
+              setZones((current) => {
+                const next = { ...current, hipY: value };
+                zonesRef.current = next;
+                return next;
+              });
+            },
+            onAgain: () => {
+              const id = drillIdRef.current;
+              if (id) startDrill(id);
+            },
+            onDone: () => {
+              setRoundKind("challenge");
+              drillRef.current = null;
+              setDrillView(null);
+              setDrillResult(null);
+              stopCounting();
+            },
+          }}
+        />
+      )}
+      <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
+    </div>
+  );
+}
