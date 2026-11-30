@@ -24,7 +24,9 @@ import { challengeBest, drillRecordBests, type DribbleHistory } from "@/lib/drib
 import { saveDribbleSession } from "@/lib/dribble/server";
 import {
   isBetterScore,
+  loadBest,
   loadTuning,
+  saveBest,
   saveTuning,
   type BestRecord,
   type DrillRecord,
@@ -50,19 +52,25 @@ function ensureDemoCanvas(current: HTMLCanvasElement | null): HTMLCanvasElement 
 }
 
 export type DribbleLabProps = {
-  playerId: number;
-  playerName: string;
+  plus: boolean;
+  signedIn: boolean;
+  playerId: number | null;
+  playerName: string | null;
   players: PlayerRow[];
   onSelectPlayer: (id: number) => void;
+  onAddPlayer: (name: string) => Promise<void>;
   history: DribbleHistory;
   onSaved: () => void;
 };
 
 export default function DribbleLab({
+  plus,
+  signedIn,
   playerId,
   playerName,
   players,
   onSelectPlayer,
+  onAddPlayer,
   history,
   onSaved,
 }: DribbleLabProps) {
@@ -79,7 +87,9 @@ export default function DribbleLab({
   const [secondsLeft, setSecondsLeft] = useState(30);
   const [armText, setArmText] = useState("3");
   const [showGo, setShowGo] = useState(false);
-  const [best, setBest] = useState<BestRecord | null>(() => challengeBest(history.bests));
+  const [best, setBest] = useState<BestRecord | null>(() =>
+    plus ? challengeBest(history.bests) : loadBest(),
+  );
   const [finalScore, setFinalScore] = useState(0);
   const [improved, setImproved] = useState(false);
   const [previousBest, setPreviousBest] = useState<number | null>(null);
@@ -173,7 +183,8 @@ export default function DribbleLab({
   const swapRef = useRef(false);
   const zonesRef = useRef<ZoneLayout>(DEFAULT_ZONES);
   const drillBestsRef = useRef<Partial<Record<DrillId, DrillRecord>>>({});
-  const playerIdRef = useRef(playerId);
+  const playerIdRef = useRef<number | null>(playerId);
+  const plusRef = useRef(plus);
   const onSavedRef = useRef(onSaved);
   const drillPaintRef = useRef(0);
   const flashRef = useRef(0);
@@ -241,10 +252,12 @@ export default function DribbleLab({
     averageSplitMs: number | null;
     fastestSplitMs: number | null;
   }) {
+    const id = playerIdRef.current;
+    if (!plusRef.current || id == null) return;
     setSaveNote(null);
     void saveDribbleSession({
       data: {
-        playerId: playerIdRef.current,
+        playerId: id,
         drill: input.drill,
         hits: input.hits,
         averageSplitMs: input.averageSplitMs,
@@ -295,13 +308,18 @@ export default function DribbleLab({
       const record = { score, at: new Date().toISOString() };
       bestRef.current = record;
       setBest(record);
+      if (!plusRef.current) saveBest(record);
     }
-    persistRound({
-      drill: "challenge",
-      hits: score,
-      averageSplitMs: null,
-      fastestSplitMs: null,
-    });
+    if (plusRef.current && playerIdRef.current != null) {
+      persistRound({
+        drill: "challenge",
+        hits: score,
+        averageSplitMs: null,
+        fastestSplitMs: null,
+      });
+    } else if (plusRef.current) {
+      setSaveNote("Add a player to save this round on the roster.");
+    }
   }
 
   function beginDrill(now: number) {
@@ -365,6 +383,10 @@ export default function DribbleLab({
   }
 
   function startDrill(id: DrillId) {
+    if (!plusRef.current) {
+      setDrillOpen(true);
+      return;
+    }
     if (!sourceReady) return;
     if (phaseRef.current === "challenge" || phaseRef.current === "drill") return;
     primeAudio();
@@ -709,17 +731,26 @@ export default function DribbleLab({
 
   useEffect(() => {
     playerIdRef.current = playerId;
+    plusRef.current = plus;
     onSavedRef.current = onSaved;
   });
 
   useEffect(() => {
+    if (!plus) {
+      const local = loadBest();
+      bestRef.current = local;
+      drillBestsRef.current = {};
+      setBest(local);
+      setDrillBests({});
+      return;
+    }
     const nextBest = challengeBest(history.bests);
     const nextDrills = drillRecordBests(history.bests);
     bestRef.current = nextBest;
     drillBestsRef.current = nextDrills;
     setBest(nextBest);
     setDrillBests(nextDrills);
-  }, [playerId, history]);
+  }, [plus, playerId, history]);
 
   useEffect(() => {
     return () => stopCameraRef.current();
@@ -813,11 +844,13 @@ export default function DribbleLab({
         <HomeScreen
           best={best}
           error={cameraError}
+          plus={plus}
           playerName={playerName}
           players={players}
           playerId={playerId}
           recent={history.sessions}
           onSelectPlayer={onSelectPlayer}
+          onAddPlayer={onAddPlayer}
           onCamera={() => void startCamera("user")}
           onDemo={startDemo}
           onHelp={() => setHelpOpen(true)}
@@ -920,6 +953,7 @@ export default function DribbleLab({
           onDone={stopCounting}
           onHelp={() => setHelpOpen(true)}
           saveNote={saveNote}
+          savedOn={plus ? "player" : "phone"}
           heroLabel={
             roundKind === "drill" &&
             (phase === "arming" || phase === "drill" || phase === "drill-result")
@@ -1000,6 +1034,8 @@ export default function DribbleLab({
               setDrillResult(null);
               stopCounting();
             },
+            locked: !plus,
+            signedIn,
           }}
         />
       )}

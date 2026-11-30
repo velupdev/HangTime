@@ -1,3 +1,4 @@
+import { useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { Camera, CircleHelp, Play } from "lucide-react";
 import { Button } from "@/components/dribble/ui/button";
@@ -20,6 +21,7 @@ function formatWhen(iso: string): string {
 }
 
 function HomeScreen({
+  plus,
   best,
   error,
   playerName,
@@ -27,22 +29,33 @@ function HomeScreen({
   playerId,
   recent,
   onSelectPlayer,
+  onAddPlayer,
   onCamera,
   onDemo,
   onHelp,
 }: {
+  plus: boolean;
   best: BestRecord | null;
   error: string | null;
-  playerName: string;
+  playerName: string | null;
   players: PlayerRow[];
-  playerId: number;
+  playerId: number | null;
   recent: DribbleSessionRow[];
   onSelectPlayer: (id: number) => void;
+  onAddPlayer: (name: string) => Promise<void>;
   onCamera: () => void;
   onDemo: () => void;
   onHelp: () => void;
 }) {
+  const [adding, setAdding] = useState("");
   const when = best ? formatWhen(best.at) : "";
+  async function addPlayer(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = adding.trim();
+    if (!trimmed) return;
+    await onAddPlayer(trimmed);
+    setAdding("");
+  }
   return (
     <div className="absolute inset-0 overflow-y-auto bg-court" data-testid="dribble-home">
       <div className="mx-auto flex min-h-full w-full max-w-lg flex-col px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
@@ -59,7 +72,8 @@ function HomeScreen({
           Count the ball
         </h1>
         <p className="mt-3 max-w-sm text-lg leading-snug text-paper/80">
-          Front camera, on this phone. Included with HangTime Plus. The video is never uploaded.
+          Front camera, on this phone. The counter is free. Target drills and roster history come
+          with HangTime Plus. The video is never uploaded.
         </p>
         <div className="my-6 flex flex-col items-center" aria-hidden>
           <div className="ball-bob relative size-36 rounded-full bg-[radial-gradient(circle_at_32%_30%,#ffb067,#ff6a1a_58%,#c2410c)] shadow-[0_18px_30px_rgba(0,0,0,0.35)]">
@@ -69,7 +83,7 @@ function HomeScreen({
           <div className="h-3 w-24 -translate-y-1 rounded-full bg-black/40 blur-[1px]" />
         </div>
         <section className="mt-auto rounded-t-[2rem] bg-[#1c1612] px-5 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-[#fff4ea]">
-          {players.length > 1 ? (
+          {plus && players.length > 1 && playerId != null ? (
             <label className="mb-4 block text-sm font-semibold">
               Who is practicing
               <select
@@ -86,11 +100,27 @@ function HomeScreen({
                 ))}
               </select>
             </label>
-          ) : (
+          ) : null}
+          {plus && players.length === 1 && playerName ? (
             <p className="mb-4 text-sm font-semibold text-[#fff4ea]/80">
               Practicing as <span className="text-hoop">{playerName}</span>
             </p>
-          )}
+          ) : null}
+          {plus && players.length === 0 ? (
+            <form onSubmit={(event) => void addPlayer(event)} className="mb-4 flex flex-col gap-2">
+              <p className="text-sm font-semibold">Add a player to save rounds to the roster.</p>
+              <input
+                value={adding}
+                onChange={(event) => setAdding(event.target.value)}
+                placeholder="Player name"
+                className="h-12 rounded-2xl bg-[#110e0c] px-3 text-base text-[#fff4ea]"
+                data-testid="dribble-new-player"
+              />
+              <Button type="submit" size="sm" disabled={!adding.trim()}>
+                Add player
+              </Button>
+            </form>
+          ) : null}
           <h2 className="font-display text-2xl font-extrabold tracking-wide">Set it up</h2>
           <ol className="mt-4 space-y-3">
             {steps.map((step, index) => (
@@ -107,9 +137,13 @@ function HomeScreen({
             id="best-score"
             data-testid="dribble-best"
           >
-            {best
-              ? `Best 30-second challenge: ${best.score}${when ? ` · ${when}` : ""}`
-              : `No 30-second challenge saved for ${playerName} yet.`}
+            {plus
+              ? best
+                ? `Best 30-second challenge: ${best.score}${when ? ` · ${when}` : ""}`
+                : `No 30-second challenge saved for ${playerName ?? "this player"} yet.`
+              : best
+                ? `Best on this phone: ${best.score}${when ? ` · ${when}` : ""}`
+                : "No 30-second best on this phone yet."}
           </p>
           {recent.length > 0 ? (
             <ul className="mt-3 space-y-1 text-sm text-[#fff4ea]/80" data-testid="dribble-recent">

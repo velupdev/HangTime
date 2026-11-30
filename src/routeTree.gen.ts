@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as DribbleRouteImport } from './routes/dribble'
+import { Route as JumpRouteImport } from './routes/jump'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PlusRouteImport } from './routes/plus'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -34,6 +35,11 @@ const DribbleRoute = DribbleRouteImport.update({
   path: '/dribble',
   getParentRoute: () => rootRouteImport,
 } as any).lazy(() => import('./routes/dribble.lazy').then((d) => d.Route))
+const JumpRoute = JumpRouteImport.update({
+  id: '/jump',
+  path: '/jump',
+  getParentRoute: () => rootRouteImport,
+} as any).lazy(() => import('./routes/jump.lazy').then((d) => d.Route))
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -69,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/dribble': typeof DribbleRoute
+  '/jump': typeof JumpRoute
   '/login': typeof LoginRoute
   '/plus': typeof PlusRoute
   '/privacy': typeof PrivacyRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/dribble': typeof DribbleRoute
+  '/jump': typeof JumpRoute
   '/login': typeof LoginRoute
   '/plus': typeof PlusRoute
   '/privacy': typeof PrivacyRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/dribble': typeof DribbleRoute
+  '/jump': typeof JumpRoute
   '/login': typeof LoginRoute
   '/plus': typeof PlusRoute
   '/privacy': typeof PrivacyRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/dribble'
+    | '/jump'
     | '/login'
     | '/plus'
     | '/privacy'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/dribble'
+    | '/jump'
     | '/login'
     | '/plus'
     | '/privacy'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/dribble'
+    | '/jump'
     | '/login'
     | '/plus'
     | '/privacy'
@@ -139,6 +151,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
   DribbleRoute: typeof DribbleRoute
+  JumpRoute: typeof JumpRoute
   LoginRoute: typeof LoginRoute
   PlusRoute: typeof PlusRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -168,6 +181,13 @@ declare module '@tanstack/react-router' {
       path: '/dribble'
       fullPath: '/dribble'
       preLoaderRoute: typeof DribbleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/jump': {
+      id: '/jump'
+      path: '/jump'
+      fullPath: '/jump'
+      preLoaderRoute: typeof JumpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -219,6 +239,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
   DribbleRoute: DribbleRoute,
+  JumpRoute: JumpRoute,
   LoginRoute: LoginRoute,
   PlusRoute: PlusRoute,
   PrivacyRoute: PrivacyRoute,

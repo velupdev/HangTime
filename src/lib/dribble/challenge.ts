@@ -32,15 +32,21 @@ export function resultDetail(
   score: number,
   previousBest: number | null,
   improved: boolean,
+  savedOn: "player" | "phone" = "player",
 ): string {
+  const place = savedOn === "phone" ? "on this phone" : "for this player";
   if (score <= 0) {
     return "The ring has to sit on the ball. Tap the ball, then try a bigger bounce.";
   }
-  if (improved && previousBest == null) return "That's the first score saved for this player.";
+  if (improved && previousBest == null) return `That's the first score saved ${place}.`;
   if (improved) return `The old best was ${previousBest}. This one takes its place.`;
   if (previousBest != null && score === previousBest) {
     return "One more bounce next time sets a new best.";
   }
-  if (previousBest != null) return `The best for this player is still ${previousBest}.`;
+  if (previousBest != null) {
+    return savedOn === "phone"
+      ? `The best on this phone is still ${previousBest}.`
+      : `The best for this player is still ${previousBest}.`;
+  }
   return "Try the challenge again whenever you want.";
 }

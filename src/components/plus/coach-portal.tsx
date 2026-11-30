@@ -610,7 +610,7 @@ export function CoachPortal() {
               />
             ) : jumps.length === 0 ? (
               <p className="mt-4 text-sm text-muted">
-                No jumps yet. Measure on the home page, then save to this player.
+                No jumps yet. Measure in Jump Lab, then save to this player.
               </p>
             ) : (
               <>

@@ -52,12 +52,12 @@ function Terms() {
           </h2>
           <p>
             Plus is an optional paid layer: save jumps to a name, track a
-            roster over time, and use Dribble Lab. The founding offer is $10
-            once, limited to the first 100 members. After that we may change
-            what Plus costs or includes. Measuring a vertical on the home page
-            stays free. Dribble Lab counts bounces with the front camera as a
-            training aid. The video stays on your phone. A finished 30-second
-            round can be saved to a roster name.
+            roster over time, and unlock Dribble Lab target drills. The founding
+            offer is $10 once, limited to the first 100 members. After that we
+            may change what Plus costs or includes. Measuring a vertical in
+            Jump Lab stays free. The Dribble Lab bounce counter stays free. The
+            video stays on your phone. With Plus, a finished 30-second round can
+            be saved to a roster name.
           </p>
           <p>
             Payments go through Stripe. Founding lifetime means that HangTime

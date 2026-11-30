@@ -412,10 +412,10 @@ export function HangTimeApp() {
       <div className="mx-auto flex min-h-dvh max-w-5xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10">
         <header>
           <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-            Get up
+            HangTime Plus
           </p>
           <h1 className="font-display text-5xl font-extrabold tracking-wide text-fg sm:text-6xl">
-            HangTime
+            Jump Lab
           </h1>
         </header>
       </div>
@@ -427,10 +427,10 @@ export function HangTimeApp() {
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-            Get up
+            HangTime Plus
           </p>
           <h1 className="font-display text-5xl font-extrabold tracking-wide text-fg sm:text-6xl">
-            HangTime
+            Jump Lab
           </h1>
         </div>
         {unitsSelect}
@@ -439,6 +439,12 @@ export function HangTimeApp() {
             <div className="h-11 w-28 animate-pulse rounded-md bg-surface" />
           ) : (
             <>
+              <Link
+                to="/"
+                className="inline-flex h-11 min-h-11 items-center rounded-md px-3 text-sm font-semibold text-muted hover:text-fg"
+              >
+                Home
+              </Link>
               <Link
                 to="/dribble"
                 className="inline-flex h-11 min-h-11 items-center rounded-md bg-[#ff6a1a] px-4 text-sm font-semibold text-[#1a0d06]"
@@ -449,7 +455,7 @@ export function HangTimeApp() {
                 to="/plus"
                 className="inline-flex h-11 min-h-11 items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-fg"
               >
-                {isPlus ? "Coach portal" : "HangTime Plus"}
+                {isPlus ? "Roster" : "HangTime Plus"}
               </Link>
               {isAdmin ? (
                 <Link

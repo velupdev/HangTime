@@ -35,6 +35,21 @@ export type DribbleHistory = {
   bests: DribbleBest[];
 };
 
+/** What a visitor can do. The counter is always free. Drills and roster saves need Plus. */
+export function dribbleAccess(plus: boolean): {
+  counter: true;
+  challenge: true;
+  drills: boolean;
+  rosterSave: boolean;
+} {
+  return {
+    counter: true,
+    challenge: true,
+    drills: plus,
+    rosterSave: plus,
+  };
+}
+
 export function isDribbleDrill(value: string): value is DribbleDrill {
   return (DRIBBLE_DRILLS as readonly string[]).includes(value);
 }

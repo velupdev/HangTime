@@ -58,10 +58,16 @@ function PlusPage() {
             Dribble Lab
           </Link>
           <Link
+            to="/jump"
+            className="inline-flex h-11 min-h-11 items-center rounded-md px-3 text-sm font-semibold text-muted hover:text-fg"
+          >
+            Jump Lab
+          </Link>
+          <Link
             to="/"
             className="inline-flex h-11 min-h-11 items-center rounded-md px-3 text-sm font-semibold text-muted hover:text-fg"
           >
-            Measure a jump
+            Home
           </Link>
           {admin ? (
             <Link

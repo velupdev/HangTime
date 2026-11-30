@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/dribble/ui/button";
 import { Slider } from "@/components/dribble/ui/slider";
 import { DRILL_INFO, type DrillId, type NormRect } from "@/lib/dribble/drills";
@@ -35,6 +36,8 @@ export type DrillChrome = {
   onHip: (value: number) => void;
   onAgain: () => void;
   onDone: () => void;
+  locked: boolean;
+  signedIn: boolean;
 };
 
 const ORDER: DrillId[] = ["right-pound", "left-pound", "crossover"];
@@ -52,6 +55,43 @@ function DrillPicker({ drill }: { drill: DrillChrome }) {
           Close
         </Button>
       </div>
+      {drill.locked ? (
+        <div className="mt-3" data-testid="dribble-plus-prompt">
+          <p className="text-sm leading-snug text-paper/85">
+            Target drills and saved player history come with HangTime Plus. The counter and
+            30-second challenge stay free.
+          </p>
+          <div className="mt-3 flex flex-col gap-2">
+            {drill.signedIn ? (
+              <Link
+                to="/plus"
+                className="inline-flex h-12 items-center justify-center rounded-2xl bg-hoop text-base font-semibold text-ink"
+              >
+                Upgrade to Plus
+              </Link>
+            ) : (
+              <a
+                href="/login?callbackURL=/dribble"
+                className="inline-flex h-12 items-center justify-center rounded-2xl bg-hoop text-base font-semibold text-ink"
+                data-testid="dribble-plus-signin"
+              >
+                Sign in
+              </a>
+            )}
+          </div>
+          <ul className="mt-3 space-y-1 text-sm font-semibold text-paper/70">
+            {ORDER.map((id) => (
+              <li key={id}>
+                {DRILL_INFO[id].name}
+                <span className="ml-2 text-xs font-medium tracking-wide text-hoop uppercase">
+                  Plus
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <>
       <p className="mt-2 text-sm leading-snug text-paper/80">
         Front camera, about waist height, so you can see the screen. Frame your hips and the floor.
         Your right hand is on the right side of the picture.
@@ -109,6 +149,8 @@ function DrillPicker({ drill }: { drill: DrillChrome }) {
           onValueChange={(next) => drill.onHip(next[0] ?? drill.hipY)}
         />
       </label>
+        </>
+      )}
     </section>
   );
 }

@@ -71,11 +71,12 @@ function Privacy() {
             store the video with those results.
           </p>
           <p>
-            Dribble Lab is included with HangTime Plus. The front camera is
-            used to follow the ball in the browser. That video is processed on
-            your phone and is never uploaded. When a 30-second round finishes,
-            we store the drill, hit count, split times, and the date on the
-            roster player you picked. We do not store the picture.
+            Dribble Lab uses the front camera to follow the ball in the
+            browser. That video is processed on your phone and is never
+            uploaded. The bounce counter works without an account, and a
+            30-second best can stay on that phone. With HangTime Plus, a
+            finished round can be saved to a roster player: the drill, hit
+            count, split times, and the date. We do not store the picture.
           </p>
         </section>
 

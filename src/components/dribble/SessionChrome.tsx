@@ -86,6 +86,7 @@ function SessionChrome({
   heroLabel,
   heroValue,
   saveNote,
+  savedOn = "player",
 }: {
   mode: SessionMode;
   cameraState: CameraState;
@@ -137,6 +138,7 @@ function SessionChrome({
   heroLabel: string;
   heroValue: number;
   saveNote?: string | null;
+  savedOn?: "player" | "phone";
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const running = phase === "free" || phase === "challenge" || phase === "drill";
@@ -274,7 +276,7 @@ function SessionChrome({
               {resultTitle(finalScore, previousBest, improved)}
             </h2>
             <p className="mt-2 text-sm leading-snug font-medium text-ink/75">
-              {resultDetail(finalScore, previousBest, improved)}
+              {resultDetail(finalScore, previousBest, improved, savedOn)}
               {saveNote ? ` ${saveNote}` : ""}
             </p>
             <div className="mt-5 flex flex-col gap-2">
