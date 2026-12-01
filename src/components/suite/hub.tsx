@@ -47,38 +47,54 @@ export function SuiteHub() {
         <Link
           to="/jump"
           data-testid="hub-jump"
-          className="flex min-h-56 flex-col justify-between rounded-lg bg-surface p-6 shadow-[var(--shadow-border)] ring-1 ring-primary/40"
+          className="group relative flex min-h-80 flex-col justify-between overflow-hidden rounded-lg bg-[#07090c] p-6 shadow-[0_0_36px_rgba(200,245,66,0.18)] ring-1 ring-[#c8f542]/70 sm:min-h-[28rem]"
         >
-          <div>
+          <img
+            src="/jump-lab.webp"
+            alt=""
+            width={1200}
+            height={1200}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[72%_center]"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#07090c] from-8% via-[#07090c]/95 via-[58%] to-transparent" />
+          <div className="relative max-w-[12.5rem] sm:max-w-[15rem]">
             <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">Jump Lab</p>
             <h2 className="font-display mt-2 text-4xl font-extrabold tracking-wide text-fg">
               Measure your vertical
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-muted">
+            <p className="mt-3 text-sm leading-relaxed text-[#d5e4d4]">
               Film a jump, mark takeoff and landing, and get a height. Free, no account.
             </p>
           </div>
-          <p className="mt-6 text-sm font-semibold text-primary">Open Jump Lab</p>
+          <p className="relative mt-8 text-sm font-semibold text-primary">Open Jump Lab</p>
         </Link>
 
         <Link
           to="/dribble"
           data-testid="hub-dribble"
-          className="flex min-h-56 flex-col justify-between rounded-lg bg-[#1c1612] p-6 shadow-[var(--shadow-border)] ring-1 ring-[#ff6a1a]/50"
+          className="group relative flex min-h-80 flex-col justify-between overflow-hidden rounded-lg bg-[#100c0a] p-6 shadow-[0_0_36px_rgba(255,106,26,0.22)] ring-1 ring-[#ff6a1a]/75 sm:min-h-[28rem]"
         >
-          <div>
+          <img
+            src="/dribble-lab.webp"
+            alt=""
+            width={1280}
+            height={720}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[92%_70%] sm:object-[78%_center]"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#100c0a] from-8% via-[#100c0a]/95 via-[58%] to-transparent" />
+          <div className="relative max-w-[12.5rem] sm:max-w-[15rem]">
             <p className="text-xs font-semibold tracking-[0.2em] text-[#ff6a1a] uppercase">
               Dribble Lab
             </p>
             <h2 className="font-display mt-2 text-4xl font-extrabold tracking-wide text-[#fff4ea]">
               Track the ball
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-[#c4a898]">
-              Front camera counts bounces. The 30-second challenge is free. Target drills and
-              saved player history come with Plus.
+            <p className="mt-3 text-sm leading-relaxed text-[#f0d2c0]">
+              Front camera counts bounces. The 30-second challenge is free. Target drills and saved
+              player history come with Plus.
             </p>
           </div>
-          <p className="mt-6 text-sm font-semibold text-[#ff6a1a]">Open Dribble Lab</p>
+          <p className="relative mt-8 text-sm font-semibold text-[#ff6a1a]">Open Dribble Lab</p>
         </Link>
       </div>
     </div>
