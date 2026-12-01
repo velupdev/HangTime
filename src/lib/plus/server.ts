@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeaders } from "@tanstack/react-start/server";
 import { isAdminEmail } from "@/lib/admin/emails";
+import { rowGrantsPlus } from "@/lib/plus/plus-access";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { loadRosterExport } from "@/lib/plus/roster-export";
@@ -206,6 +207,14 @@ export const getPlusOffer = createServerFn({ method: "GET" }).handler(async () =
 export const getPlusStatus = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
+    // Per-person entitlement. A shared cache would hand a logged-out
+    // "not Plus" answer to a member.
+    setResponseHeaders(
+      new Headers({
+        "Cache-Control": "private, no-store",
+        "CDN-Cache-Control": "no-store",
+      }),
+    );
     const sql = await getSql();
     const me = await sql<{ email: string | null }>`
       select email from "user" where id = ${context.userId} limit 1
@@ -225,7 +234,7 @@ export const getPlusStatus = createServerFn({ method: "GET" })
       }
     }
     return {
-      plus: rows.length > 0,
+      plus: rowGrantsPlus(rows[0]?.source, rows.length > 0),
       offer,
       admin: isAdminEmail(me[0]?.email),
     };

@@ -1,16 +1,23 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { addPlayer, listPlayers, listTeams, type PlayerRow } from "@/lib/plus/server";
 import { listDribbleHistory, type DribbleHistory } from "@/lib/dribble/server";
-import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { getPlusStatus } from "@/lib/plus/server";
+import { dribbleAccess } from "@/lib/plus/plus-access";
+import { usePlusMembership } from "@/lib/plus/use-plus-membership";
+import { addPlayer, listPlayers, listTeams, type PlayerRow } from "@/lib/plus/server";
 
 const DribbleLab = lazy(() => import("@/components/dribble/dribble-lab"));
 
 const emptyHistory: DribbleHistory = { sessions: [], bests: [] };
 
 export function DribbleGate() {
-  const { user, isPending } = useCurrentUserState();
-  const [plus, setPlus] = useState<boolean | null>(null);
+  const membership = usePlusMembership();
+  const access = dribbleAccess({
+    authReady: membership.authReady,
+    userId: membership.userId,
+    checkReady: membership.ready,
+    isPlus: membership.isPlus,
+    checkFailed: membership.failed,
+  });
+  const plus = access === "member";
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [teamId, setTeamId] = useState<number | null>(null);
   const [playerId, setPlayerId] = useState<number | null>(null);
@@ -18,17 +25,6 @@ export function DribbleGate() {
   const [error, setError] = useState<string | null>(null);
   const playerIdRef = useRef<number | null>(null);
   playerIdRef.current = playerId;
-
-  useEffect(() => {
-    if (isPending) return;
-    if (!user) {
-      setPlus(false);
-      return;
-    }
-    void getPlusStatus()
-      .then((status) => setPlus(status.plus))
-      .catch(() => setPlus(false));
-  }, [isPending, user]);
 
   const loadRoster = useCallback(async () => {
     const teams = await listTeams();
@@ -89,7 +85,7 @@ export function DribbleGate() {
     }
   }
 
-  if (isPending || (user && plus === null)) {
+  if (access === "loading") {
     return (
       <div className="dribble-lab flex min-h-dvh items-center justify-center bg-court text-paper">
         <p className="text-sm font-semibold tracking-[0.18em] text-hoop uppercase">Dribble Lab</p>
@@ -97,7 +93,29 @@ export function DribbleGate() {
     );
   }
 
-  const member = Boolean(plus);
+  if (access === "error") {
+    return (
+      <div className="dribble-lab mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-5 text-paper">
+        <p className="text-sm font-semibold tracking-[0.18em] text-hoop uppercase">HangTime Plus</p>
+        <h1 className="font-display text-4xl font-extrabold tracking-wide">
+          We couldn't confirm Plus
+        </h1>
+        <p className="text-sm text-paper/80">
+          You're signed in. The membership check didn't finish, so drills stay closed until it
+          does. This is not an upgrade prompt.
+        </p>
+        <button
+          type="button"
+          className="h-12 rounded-2xl bg-hoop text-base font-semibold text-ink"
+          onClick={membership.retry}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  const member = access === "member";
   const player = players.find((row) => row.id === playerId) ?? null;
 
   return (
@@ -112,7 +130,7 @@ export function DribbleGate() {
         <DribbleLab
           key={member ? (player?.id ?? "plus") : "free"}
           plus={member}
-          signedIn={Boolean(user)}
+          signedIn={membership.userId !== null}
           playerId={member ? (player?.id ?? null) : null}
           playerName={member ? (player?.name ?? null) : null}
           players={member ? players : []}
