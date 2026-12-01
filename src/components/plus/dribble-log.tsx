@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { Button } from "@/components/ui/button";
 import { formatSplit } from "@/lib/dribble/drills";
 import { drillLabel, type DribbleHistory } from "@/lib/dribble/history-model";
-import { listDribbleHistory } from "@/lib/dribble/server";
+import { deleteDribbleSession, listDribbleHistory } from "@/lib/dribble/server";
 
 export function DribbleLog({ playerId, playerName }: { playerId: number; playerName: string }) {
   const [history, setHistory] = useState<DribbleHistory | null>(null);
+  const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -21,6 +25,21 @@ export function DribbleLog({ playerId, playerName }: { playerId: number; playerN
       cancelled = true;
     };
   }, [playerId]);
+
+  async function remove(id: number) {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteDribbleSession({ data: id });
+      const next = await listDribbleHistory({ data: playerId });
+      setHistory(next);
+      setConfirmId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete that round.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (!history) {
     return <div className="mt-4 h-24 animate-pulse rounded-md bg-bg" />;
@@ -65,10 +84,11 @@ export function DribbleLog({ playerId, playerName }: { playerId: number; playerN
               ))}
             </ul>
           ) : null}
+          {error ? <p className="mt-3 text-sm text-coral">{error}</p> : null}
           <ul className="mt-4 divide-y divide-border">
             {history.sessions.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-3 py-3">
-                <div>
+                <div className="min-w-0">
                   <p className="font-semibold">{drillLabel(row.drill)}</p>
                   <p className="text-sm text-muted">
                     {row.createdAt.slice(0, 10)}
@@ -78,9 +98,44 @@ export function DribbleLog({ playerId, playerName }: { playerId: number; playerN
                       : ""}
                   </p>
                 </div>
-                <p className="font-display text-2xl font-extrabold tabular-nums text-[#ff6a1a]">
-                  {row.hits}
-                </p>
+                <div className="flex items-center gap-3">
+                  <p className="font-display text-2xl font-extrabold tabular-nums text-[#ff6a1a]">
+                    {row.hits}
+                  </p>
+                  {confirmId === row.id ? (
+                    <div className="flex gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy}
+                        data-testid="dribble-delete-confirm"
+                        onClick={() => void remove(row.id)}
+                      >
+                        Delete
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => setConfirmId(null)}
+                      >
+                        Keep
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      data-testid={`dribble-delete-${row.id}`}
+                      onClick={() => setConfirmId(row.id)}
+                    >
+                      Delete
+                    </Button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>

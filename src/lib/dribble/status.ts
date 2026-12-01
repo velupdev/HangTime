@@ -1,5 +1,5 @@
 export type SessionPhase =
-  "idle" | "arming" | "free" | "challenge" | "result" | "drill" | "drill-result";
+  "idle" | "placing" | "arming" | "free" | "challenge" | "result" | "drill" | "drill-result";
 export type CameraState = "off" | "starting" | "on" | "error";
 export type SessionMode = "camera" | "demo";
 
@@ -11,6 +11,7 @@ export function statusLine(input: {
   armTap: boolean;
   phase: SessionPhase;
 }): string {
+  if (input.phase === "placing") return "Slide the boxes, then start";
   if (input.phase === "drill") return "Hit the yellow box";
   if (input.phase === "drill-result") return "Round over";
   if (input.phase === "arming") return "Get ready";

@@ -89,9 +89,24 @@
   animation: target-pop 0.28s ease-out;
 }
 
+@keyframes target-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 6px rgba(28, 20, 16, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgba(255, 196, 64, 0.55);
+  }
+}
+
+.target-live {
+  animation: target-pop 0.28s ease-out, target-breathe 1.15s ease-in-out 0.28s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ball-bob,
-  .target-pop {
+  .target-pop,
+  .target-live {
     animation: none;
   }
 }

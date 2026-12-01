@@ -4,8 +4,22 @@ import { Slider } from "@/components/dribble/ui/slider";
 import { DRILL_INFO, type DrillId, type NormRect } from "@/lib/dribble/drills";
 import type { DrillRecord } from "@/lib/dribble/storage";
 
+export type PreviewBox = { key: string; label: string; box: NormRect };
+
+export type SavePrompt = {
+  players: { id: number; name: string }[];
+  playerId: number | null;
+  saving: boolean;
+  note: string | null;
+  onPlayer: (id: number) => void;
+  onSave: () => void;
+  onDiscard: () => void;
+};
+
 export type DrillChrome = {
   open: boolean;
+  placing: boolean;
+  preview: PreviewBox[];
   showBox: boolean;
   box: NormRect | null;
   label: string;
@@ -15,8 +29,9 @@ export type DrillChrome = {
   last: string;
   flash: number;
   swap: boolean;
-  floorY: number;
-  hipY: number;
+  floorHeight: number;
+  hipHeight: number;
+  boxSize: number;
   bests: Partial<Record<DrillId, DrillRecord>>;
   result: {
     name: string;
@@ -25,22 +40,22 @@ export type DrillChrome = {
     bestSplit: string;
     improvedHits: boolean;
     improvedSplit: boolean;
-    savedHits: number;
-    note?: string | null;
   } | null;
+  savePrompt: SavePrompt | null;
   onOpen: () => void;
   onClose: () => void;
   onStart: (id: DrillId) => void;
   onSwap: () => void;
-  onFloor: (value: number) => void;
-  onHip: (value: number) => void;
-  onAgain: () => void;
-  onDone: () => void;
+  onFloorHeight: (value: number) => void;
+  onHipHeight: (value: number) => void;
+  onBoxSize: (value: number) => void;
+  onBegin: () => void;
+  onCancelPlacement: () => void;
   locked: boolean;
   signedIn: boolean;
 };
 
-const ORDER: DrillId[] = ["right-pound", "left-pound", "crossover"];
+const ORDER: DrillId[] = ["right-pound", "left-pound", "crossover", "pound-crossover"];
 
 function DrillPicker({ drill }: { drill: DrillChrome }) {
   if (!drill.open) return null;
@@ -121,89 +136,211 @@ function DrillPicker({ drill }: { drill: DrillChrome }) {
       <Button size="sm" variant="ghost" className="mt-3 w-full bg-white/10" onClick={drill.onSwap}>
         {drill.swap ? "Swap sides is on" : "Swap sides"}
       </Button>
-      <label className="mt-3 block text-sm font-semibold">
-        <span className="flex justify-between">
-          <span>Floor boxes</span>
-          <span className="text-mint">lower or higher</span>
-        </span>
-        <Slider
-          aria-label="Floor box height"
-          min={0.5}
-          max={0.74}
-          step={0.01}
-          value={[drill.floorY]}
-          onValueChange={(next) => drill.onFloor(next[0] ?? drill.floorY)}
-        />
-      </label>
-      <label className="mt-2 block text-sm font-semibold">
-        <span className="flex justify-between">
-          <span>Hip boxes</span>
-          <span className="text-mint">lower or higher</span>
-        </span>
-        <Slider
-          aria-label="Hip box height"
-          min={0.28}
-          max={0.55}
-          step={0.01}
-          value={[drill.hipY]}
-          onValueChange={(next) => drill.onHip(next[0] ?? drill.hipY)}
-        />
-      </label>
         </>
       )}
     </section>
   );
 }
 
+function TargetBox({
+  box,
+  label,
+  flash,
+  live = false,
+}: {
+  box: NormRect;
+  label: string;
+  flash?: number;
+  live?: boolean;
+}) {
+  return (
+    <div
+      key={flash}
+      className={`${live ? "target-live" : ""} pointer-events-none absolute z-30 flex items-center justify-center rounded-3xl border-4 border-sun bg-sun/40 text-center shadow-[0_0_0_6px_rgba(28,20,16,0.35)]`}
+      data-testid="dribble-target"
+      style={{
+        left: `${box.x * 100}%`,
+        top: `${box.y * 100}%`,
+        width: `${box.w * 100}%`,
+        height: `${box.h * 100}%`,
+      }}
+    >
+      <p className="px-2 font-display text-xl leading-none text-ink">{label}</p>
+    </div>
+  );
+}
+
+function RangeControl({
+  label,
+  low,
+  high,
+  value,
+  testId,
+  onChange,
+}: {
+  label: string;
+  low: string;
+  high: string;
+  value: number;
+  testId: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="block min-w-0">
+      <span className="text-xs font-semibold">{label}</span>
+      <span className="mt-0.5 flex items-center gap-1.5 text-[0.65rem] font-semibold tracking-wide text-paper/70 uppercase">
+        <span>{low}</span>
+        <Slider
+          aria-label={label}
+          data-testid={testId}
+          className="py-1"
+          min={0}
+          max={1}
+          step={0.01}
+          value={[value]}
+          onValueChange={(next) => onChange(next[0] ?? value)}
+        />
+        <span>{high}</span>
+      </span>
+    </label>
+  );
+}
+
+function PlacementDock({ drill }: { drill: DrillChrome }) {
+  if (!drill.placing) return null;
+  return (
+    <section
+      className="pointer-events-auto rounded-2xl bg-ink/75 px-3 py-2 text-paper shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm"
+      data-testid="dribble-placement"
+    >
+      <p className="text-xs font-semibold text-paper/80">Watch the boxes move, then start.</p>
+      <div className="mt-1 grid grid-cols-2 gap-x-3">
+        <RangeControl
+          label="Floor height"
+          low="Low"
+          high="High"
+          value={drill.floorHeight}
+          testId="dribble-floor-height"
+          onChange={drill.onFloorHeight}
+        />
+        <RangeControl
+          label="Hip height"
+          low="Low"
+          high="High"
+          value={drill.hipHeight}
+          testId="dribble-hip-height"
+          onChange={drill.onHipHeight}
+        />
+      </div>
+      <RangeControl
+        label="Box size"
+        low="Small"
+        high="Large"
+        value={drill.boxSize}
+        testId="dribble-box-size"
+        onChange={drill.onBoxSize}
+      />
+      <div className="mt-1 grid grid-cols-2 gap-2">
+        <Button size="sm" variant="ghost" className="bg-white/10" onClick={drill.onCancelPlacement}>
+          Cancel
+        </Button>
+        <Button size="sm" onClick={drill.onBegin} data-testid="dribble-placement-start">
+          Start
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function SaveRoundCard({
+  eyebrow,
+  score,
+  unit,
+  detail,
+  prompt,
+}: {
+  eyebrow: string;
+  score: number;
+  unit: string;
+  detail: string;
+  prompt: SavePrompt;
+}) {
+  return (
+    <div className="pointer-events-auto w-full max-w-sm rounded-[1.75rem] bg-paper p-6 text-center text-ink">
+      <p className="text-sm font-semibold tracking-[0.16em] uppercase">{eyebrow}</p>
+      <p className="font-display text-8xl leading-none tabular-nums">{score}</p>
+      <p className="text-lg font-semibold">{unit}</p>
+      <p className="mt-2 text-sm leading-snug text-ink/75">{detail}</p>
+      <label className="mt-4 block text-left text-sm font-semibold">
+        Player
+        <select
+          className="mt-1 h-12 w-full rounded-2xl bg-ink/5 px-3 text-base"
+          value={prompt.playerId ?? ""}
+          data-testid="dribble-save-player"
+          onChange={(event) => prompt.onPlayer(Number(event.target.value))}
+        >
+          {prompt.players.length === 0 ? <option value="">Add a player first</option> : null}
+          {prompt.players.map((player) => (
+            <option key={player.id} value={player.id}>
+              {player.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {prompt.note ? <p className="mt-2 text-sm font-semibold text-coral">{prompt.note}</p> : null}
+      <div className="mt-4 flex flex-col gap-2">
+        <Button
+          size="lg"
+          className="w-full"
+          onClick={prompt.onSave}
+          disabled={prompt.saving || prompt.playerId == null}
+          data-testid="dribble-save-round"
+        >
+          {prompt.saving ? "Saving…" : "Save to roster"}
+        </Button>
+        <Button
+          size="lg"
+          variant="outline"
+          className="w-full"
+          onClick={prompt.onDiscard}
+          disabled={prompt.saving}
+          data-testid="dribble-discard-round"
+        >
+          Discard
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function DrillLayer({ drill }: { drill: DrillChrome }) {
   return (
     <>
+      {drill.placing
+        ? drill.preview.map((item) => (
+            <TargetBox key={item.key} box={item.box} label={item.label} />
+          ))
+        : null}
       {drill.showBox && drill.box ? (
-        <div
-          key={drill.flash}
-          className="target-pop pointer-events-none absolute flex items-center justify-center rounded-3xl border-4 border-sun bg-sun/40 text-center shadow-[0_0_0_6px_rgba(28,20,16,0.35)]"
-          data-testid="dribble-target"
-          style={{
-            left: `${drill.box.x * 100}%`,
-            top: `${drill.box.y * 100}%`,
-            width: `${drill.box.w * 100}%`,
-            height: `${drill.box.h * 100}%`,
-          }}
-        >
-          <p className="px-2 font-display text-xl leading-none text-ink">{drill.label}</p>
-        </div>
+        <TargetBox box={drill.box} label={drill.label} flash={drill.flash} live />
       ) : null}
-      {drill.result ? (
+      {drill.result && drill.savePrompt ? (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink/75 p-5">
-          <div className="pointer-events-auto w-full max-w-sm rounded-[1.75rem] bg-paper p-6 text-center text-ink">
-            <p className="text-sm font-semibold tracking-[0.16em] uppercase">{drill.result.name}</p>
-            <p className="font-display text-8xl leading-none tabular-nums">{drill.result.hits}</p>
-            <p className="text-lg font-semibold">hits in 30 seconds</p>
-            <p className="mt-3 text-sm font-semibold">
-              Average {drill.result.average}
-              <span className="mx-2 text-ink/30">·</span>
-              Fastest {drill.result.bestSplit}
-            </p>
-            <p className="mt-2 text-sm leading-snug text-ink/75">
-              {drill.result.improvedHits
-                ? `New best round. The roster will remember ${drill.result.savedHits} hits.`
-                : `The best round is still ${drill.result.savedHits} hits.`}
-              {drill.result.improvedSplit ? " New fastest hit." : ""}
-              {drill.result.note ? ` ${drill.result.note}` : ""}
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <Button size="lg" className="w-full" onClick={drill.onAgain}>
-                Try again
-              </Button>
-              <Button size="lg" variant="outline" className="w-full" onClick={drill.onDone}>
-                Done
-              </Button>
-            </div>
-          </div>
+          <SaveRoundCard
+            eyebrow={drill.result.name}
+            score={drill.result.hits}
+            unit="hits in 30 seconds"
+            detail={
+              drill.result.improvedHits
+                ? "That's a new best if you save it. Nothing is stored until you do."
+                : `Average ${drill.result.average} · Fastest ${drill.result.bestSplit}. Save it, or discard it.`
+            }
+            prompt={drill.savePrompt}
+          />
         </div>
       ) : null}
     </>
   );
 }
 
-export { DrillLayer, DrillPicker };
+export { DrillLayer, DrillPicker, PlacementDock, SaveRoundCard };

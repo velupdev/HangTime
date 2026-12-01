@@ -193,7 +193,7 @@ function HomeScreen({
               </p>
               <p className="mt-1 text-sm leading-snug">
                 Target drills with split times, saved to a player: Right-hand pound, Left-hand
-                pound, and Crossover.
+                pound, Crossover, and Pound crossover.
               </p>
               <div className="mt-3 flex flex-col gap-2">
                 {signedIn ? null : (

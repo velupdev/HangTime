@@ -5,17 +5,48 @@
  * flips either view.
  */
 
-export type DrillId = "right-pound" | "left-pound" | "crossover";
+export type DrillId = "right-pound" | "left-pound" | "crossover" | "pound-crossover";
 export type PlayerSide = "left" | "right" | "center";
 export type TargetHeight = "floor" | "hip";
 export type TargetStep = { side: PlayerSide; height: TargetHeight };
 
 export type NormRect = { x: number; y: number; w: number; h: number };
 
-export type ZoneLayout = { floorY: number; hipY: number };
+export type ZoneLayout = { floorY: number; hipY: number; scale?: number };
 
 /** Phone at about waist height: hips around the middle, the ball lower, above the buttons. */
-export const DEFAULT_ZONES: ZoneLayout = { floorY: 0.66, hipY: 0.42 };
+export const DEFAULT_ZONES: ZoneLayout = { floorY: 0.66, hipY: 0.42, scale: 1 };
+
+/**
+ * Canvas Y grows downward. `low` is the bottom of the slider (larger Y, lower
+ * on screen). `high` is the top of the slider (smaller Y, higher on screen).
+ */
+export const FLOOR_CANVAS = { low: 0.74, high: 0.5 };
+export const HIP_CANVAS = { low: 0.55, high: 0.28 };
+export const BOX_SCALE = { small: 0.72, large: 1.35 };
+
+/** Slider 0 sits at the low end of the screen. Slider 1 sits at the high end. */
+export function canvasYFromHeight(height: number, range: { low: number; high: number }): number {
+  const t = clamp(height, 0, 1);
+  return range.low + t * (range.high - range.low);
+}
+
+export function heightFromCanvasY(canvasY: number, range: { low: number; high: number }): number {
+  const span = range.high - range.low;
+  if (span === 0) return 0;
+  return clamp((canvasY - range.low) / span, 0, 1);
+}
+
+export function scaleFromSize(size: number): number {
+  const t = clamp(size, 0, 1);
+  return BOX_SCALE.small + t * (BOX_SCALE.large - BOX_SCALE.small);
+}
+
+export function sizeFromScale(scale: number): number {
+  const span = BOX_SCALE.large - BOX_SCALE.small;
+  if (span === 0) return 0;
+  return clamp((scale - BOX_SCALE.small) / span, 0, 1);
+}
 
 export const DRILL_INFO: Record<DrillId, { name: string; blurb: string }> = {
   "right-pound": {
@@ -29,6 +60,10 @@ export const DRILL_INFO: Record<DrillId, { name: string; blurb: string }> = {
   crossover: {
     name: "Crossover",
     blurb: "Middle, left hip, middle, right hip.",
+  },
+  "pound-crossover": {
+    name: "Pound crossover",
+    blurb: "Two on the right, cross, two on the left.",
   },
 };
 
@@ -47,11 +82,32 @@ const SEQUENCES: Record<DrillId, readonly TargetStep[]> = {
     { side: "center", height: "floor" },
     { side: "right", height: "hip" },
   ],
+  "pound-crossover": [
+    { side: "right", height: "hip" },
+    { side: "right", height: "hip" },
+    { side: "center", height: "floor" },
+    { side: "left", height: "hip" },
+    { side: "left", height: "hip" },
+    { side: "center", height: "floor" },
+  ],
 };
 
 export function targetAt(drill: DrillId, index: number): TargetStep {
   const steps = SEQUENCES[drill];
   return steps[index % steps.length]!;
+}
+
+/** One box per distinct target, in drill order, for the live placement preview. */
+export function drillPreviewSteps(drill: DrillId): TargetStep[] {
+  const seen = new Set<string>();
+  const steps: TargetStep[] = [];
+  for (const step of SEQUENCES[drill]) {
+    const key = `${step.side}-${step.height}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    steps.push(step);
+  }
+  return steps;
 }
 
 /**
@@ -78,6 +134,39 @@ export type PoseAnchors = {
   leftAnkle: { x: number; y: number } | null;
 };
 
+/** How many identical boxes are left, including the current one. */
+export function repeatsLeft(drill: DrillId, index: number): number {
+  const current = targetAt(drill, index);
+  const length = SEQUENCES[drill].length;
+  let left = 0;
+  for (let offset = 0; offset < length; offset += 1) {
+    const step = targetAt(drill, index + offset);
+    if (step.side !== current.side || step.height !== current.height) break;
+    left += 1;
+  }
+  return left;
+}
+
+/** A bounce on another side does not count. Only the box that is lit counts. */
+export function bounceMatchesStep(step: TargetStep, ballSide: PlayerSide): boolean {
+  return step.side === ballSide;
+}
+
+/** Short cue a player can read while dribbling. Pound crossover counts down each pair. */
+export function liveLabel(drill: DrillId, index: number): string {
+  const step = targetAt(drill, index);
+  if (drill !== "pound-crossover") return targetLabel(step);
+  if (step.side === "center") return "Cross";
+  const hand = step.side === "right" ? "Right" : "Left";
+  return `${hand} ×${repeatsLeft(drill, index)}`;
+}
+
+export function previewLabel(drill: DrillId, step: TargetStep): string {
+  if (drill !== "pound-crossover") return targetLabel(step);
+  if (step.side === "center") return "Cross";
+  return step.side === "right" ? "Right" : "Left";
+}
+
 export function targetLabel(step: TargetStep): string {
   if (step.side === "center") return "Middle floor";
   const hand = step.side === "right" ? "Right hand" : "Left hand";
@@ -91,16 +180,17 @@ export function placeBox(
   zones: ZoneLayout,
   pose: PoseAnchors | null,
 ): NormRect {
-  const w = 0.3;
-  const h = 0.15;
+  const scale = zones.scale ?? 1;
+  const w = 0.3 * scale;
+  const h = 0.15 * scale;
   const fromPose = posePoint(pose, step, swapped);
   let cx = fromPose?.x ?? screenCenterX(step, mirrored, swapped);
   let cy = fromPose?.y ?? (step.height === "floor" ? zones.floorY : zones.hipY);
-  cx = clamp(cx, 0.12, 0.88);
-  cy = clamp(cy, 0.16, 0.72);
+  cx = clamp(cx, w / 2 + 0.02, 1 - w / 2 - 0.02);
+  cy = clamp(cy, h / 2 + 0.02, 1 - h / 2 - 0.02);
   return {
     x: clamp(cx - w / 2, 0.02, 0.98 - w),
-    y: clamp(cy - h / 2, 0.12, 0.8 - h),
+    y: clamp(cy - h / 2, 0.02, 0.98 - h),
     w,
     h,
   };
@@ -189,6 +279,10 @@ export class DrillRound {
 
   step(): TargetStep {
     return targetAt(this.drill, this.index);
+  }
+
+  cue(): string {
+    return liveLabel(this.drill, this.index);
   }
 
   /**

@@ -1,5 +1,11 @@
 /** Drill ids stored on a roster. `challenge` is the free 30-second bounce count. */
-export const DRIBBLE_DRILLS = ["right-pound", "left-pound", "crossover", "challenge"] as const;
+export const DRIBBLE_DRILLS = [
+  "right-pound",
+  "left-pound",
+  "crossover",
+  "pound-crossover",
+  "challenge",
+] as const;
 
 export type DribbleDrill = (typeof DRIBBLE_DRILLS)[number];
 
@@ -35,6 +41,14 @@ export type DribbleHistory = {
   bests: DribbleBest[];
 };
 
+/**
+ * A round is stored only after the 30-second clock finishes and the person
+ * chooses Save. Stopping or leaving early discards it.
+ */
+export function shouldStoreRound(end: "completed" | "cancelled"): boolean {
+  return end === "completed";
+}
+
 /** What a visitor can do. The counter is always free. Drills and roster saves need Plus. */
 export function dribbleAccess(plus: boolean): {
   counter: true;
@@ -62,6 +76,8 @@ export function drillLabel(drill: string): string {
       return "Left-hand pound";
     case "crossover":
       return "Crossover";
+    case "pound-crossover":
+      return "Pound crossover";
     case "challenge":
       return "30-second challenge";
     default:
@@ -164,8 +180,8 @@ export type StoredDrillBest = { hits: number; bestSplit: number | null; at: stri
 
 export function drillRecordBests(
   bests: DribbleBest[],
-): Partial<Record<"right-pound" | "left-pound" | "crossover", StoredDrillBest>> {
-  const out: Partial<Record<"right-pound" | "left-pound" | "crossover", StoredDrillBest>> = {};
+): Partial<Record<Exclude<DribbleDrill, "challenge">, StoredDrillBest>> {
+  const out: Partial<Record<Exclude<DribbleDrill, "challenge">, StoredDrillBest>> = {};
   for (const best of bests) {
     if (best.drill === "challenge") continue;
     out[best.drill] = {
