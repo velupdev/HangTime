@@ -6,7 +6,7 @@ const tips = [
   "In the mirror view, your right hand is on the right side of the screen. If a drill looks backwards, tap Swap sides.",
   "A window or a lamp is enough light. A very orange wall or floor will confuse the tracker.",
   "Tap the ball on the screen, not in the room. A dot shows where you tapped and the color you sampled. If the ring sticks to a person, open Color and make Color match stricter.",
-  "Start counting for free practice, or play the 30-second challenge. Without Plus, the best stays on this phone. With Plus, a finished round is saved to the roster player. The video stays on this phone.",
+  "Start counting for free practice, or play the 30-second challenge. Without Plus, the best stays on this phone. With Plus, a finished round asks you to save or discard it. Stopping early keeps it off the roster. The video stays on this phone.",
   "Open Tune to see the trail, each counted bounce, and the frames per second.",
   "If a hand covers the ball, the ring disappears until orange shows again.",
 ];

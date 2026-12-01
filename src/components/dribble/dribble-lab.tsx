@@ -11,16 +11,29 @@ import {
   DEFAULT_ZONES,
   DRILL_INFO,
   DrillRound,
+  FLOOR_CANVAS,
+  HIP_CANVAS,
+  canvasYFromHeight,
   circleHitsRect,
+  drillPreviewSteps,
   formatSplit,
+  heightFromCanvasY,
+  liveLabel,
   placeBox,
-  targetLabel,
+  previewLabel,
+  scaleFromSize,
+  sizeFromScale,
   type DrillId,
   type NormRect,
   type ZoneLayout,
 } from "@/lib/dribble/drills";
 import { DemoWorld, drawDemoFrame } from "@/lib/dribble/demoWorld";
-import { challengeBest, drillRecordBests, type DribbleHistory } from "@/lib/dribble/history-model";
+import {
+  challengeBest,
+  drillRecordBests,
+  shouldStoreRound,
+  type DribbleHistory,
+} from "@/lib/dribble/history-model";
 import { saveDribbleSession } from "@/lib/dribble/server";
 import {
   isBetterScore,
@@ -126,8 +139,16 @@ export default function DribbleLab({
     bestSplitMs: number | null;
     improvedHits: boolean;
     improvedSplit: boolean;
-    savedHits: number;
   } | null>(null);
+  const [preview, setPreview] = useState<{ key: string; label: string; box: NormRect }[]>([]);
+  const [pending, setPending] = useState<{
+    drill: DrillId | "challenge";
+    hits: number;
+    averageSplitMs: number | null;
+    fastestSplitMs: number | null;
+  } | null>(null);
+  const [savePlayerId, setSavePlayerId] = useState<number | null>(playerId);
+  const [saving, setSaving] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -189,6 +210,8 @@ export default function DribbleLab({
   const drillPaintRef = useRef(0);
   const flashRef = useRef(0);
   const wakeGen = useRef(0);
+  const pendingRef = useRef(pending);
+  const savePlayerIdRef = useRef<number | null>(playerId);
 
   function setRoundKind(kind: "challenge" | "drill") {
     roundKindRef.current = kind;
@@ -237,7 +260,7 @@ export default function DribbleLab({
     );
     setDrillView({
       box,
-      label: targetLabel(step),
+      label: liveLabel(drillIdRef.current ?? "right-pound", round.index),
       hits: round.hits,
       averageMs: round.averageSplitMs(),
       bestSplitMs: round.bestSplitMs,
@@ -246,29 +269,62 @@ export default function DribbleLab({
     });
   }
 
-  function persistRound(input: {
-    drill: DrillId | "challenge";
-    hits: number;
-    averageSplitMs: number | null;
-    fastestSplitMs: number | null;
-  }) {
-    const id = playerIdRef.current;
-    if (!plusRef.current || id == null) return;
+  function rememberPending(
+    round: {
+      drill: DrillId | "challenge";
+      hits: number;
+      averageSplitMs: number | null;
+      fastestSplitMs: number | null;
+    } | null,
+  ) {
+    pendingRef.current = round;
+    setPending(round);
+  }
+
+  function clearRound() {
+    rememberPending(null);
+    setSaving(false);
+    setDrillResult(null);
+    setPreview([]);
+    drillRef.current = null;
+    drillIdRef.current = null;
+    setDrillView(null);
+    setRoundKind("challenge");
+    stopCounting();
+  }
+
+  function savePending() {
+    const round = pendingRef.current;
+    const id = savePlayerIdRef.current;
+    if (!round || !shouldStoreRound("completed") || !plusRef.current) return;
+    if (id == null) {
+      setSaveNote("Add a player to save this round on the roster.");
+      return;
+    }
+    setSaving(true);
     setSaveNote(null);
     void saveDribbleSession({
       data: {
         playerId: id,
-        drill: input.drill,
-        hits: input.hits,
-        averageSplitMs: input.averageSplitMs,
-        fastestSplitMs: input.fastestSplitMs,
+        drill: round.drill,
+        hits: round.hits,
+        averageSplitMs: round.averageSplitMs,
+        fastestSplitMs: round.fastestSplitMs,
         durationMs: CHALLENGE_MS,
       },
     })
-      .then(() => onSavedRef.current())
+      .then(() => {
+        onSavedRef.current();
+        clearRound();
+      })
       .catch((err: unknown) => {
         setSaveNote(err instanceof Error ? err.message : "Could not save this round.");
+        setSaving(false);
       });
+  }
+
+  function discardPending() {
+    clearRound();
   }
 
   function beginChallenge(now: number) {
@@ -304,21 +360,24 @@ export default function DribbleLab({
     setPreviousBest(previous);
     const better = isBetterScore(score, previous);
     setImproved(better);
-    if (better) {
-      const record = { score, at: new Date().toISOString() };
-      bestRef.current = record;
-      setBest(record);
-      if (!plusRef.current) saveBest(record);
-    }
-    if (plusRef.current && playerIdRef.current != null) {
-      persistRound({
+    if (plusRef.current) {
+      if (!shouldStoreRound("completed")) return;
+      savePlayerIdRef.current = playerIdRef.current;
+      setSavePlayerId(playerIdRef.current);
+      rememberPending({
         drill: "challenge",
         hits: score,
         averageSplitMs: null,
         fastestSplitMs: null,
       });
-    } else if (plusRef.current) {
-      setSaveNote("Add a player to save this round on the roster.");
+      setSaveNote(null);
+      return;
+    }
+    if (better) {
+      const record = { score, at: new Date().toISOString() };
+      bestRef.current = record;
+      setBest(record);
+      saveBest(record);
     }
   }
 
@@ -346,24 +405,15 @@ export default function DribbleLab({
     const round = drillRef.current;
     const id = drillIdRef.current;
     if (!round || !id) return;
+    if (!shouldStoreRound("completed")) {
+      clearRound();
+      return;
+    }
     const previous = drillBestsRef.current[id];
     const improvedHits = round.hits > (previous?.hits ?? 0);
     const improvedSplit =
       round.bestSplitMs != null &&
       (previous?.bestSplit == null || round.bestSplitMs < previous.bestSplit);
-    const saved = {
-      hits: Math.max(previous?.hits ?? 0, round.hits),
-      bestSplit:
-        previous?.bestSplit == null
-          ? round.bestSplitMs
-          : round.bestSplitMs == null
-            ? previous.bestSplit
-            : Math.min(previous.bestSplit, round.bestSplitMs),
-      at: new Date().toISOString(),
-    };
-    const nextBests = { ...drillBestsRef.current, [id]: saved };
-    drillBestsRef.current = nextBests;
-    setDrillBests(nextBests);
     setDrillResult({
       id,
       hits: round.hits,
@@ -371,30 +421,50 @@ export default function DribbleLab({
       bestSplitMs: round.bestSplitMs,
       improvedHits,
       improvedSplit,
-      savedHits: saved.hits,
     });
-    publishDrill(false);
-    persistRound({
+    savePlayerIdRef.current = playerIdRef.current;
+    setSavePlayerId(playerIdRef.current);
+    rememberPending({
       drill: id,
       hits: round.hits,
       averageSplitMs: round.averageSplitMs(),
       fastestSplitMs: round.bestSplitMs,
     });
+    setSaveNote(null);
   }
 
-  function startDrill(id: DrillId) {
+  function enterPlacement(id: DrillId) {
     if (!plusRef.current) {
       setDrillOpen(true);
       return;
     }
     if (!sourceReady) return;
-    if (phaseRef.current === "challenge" || phaseRef.current === "drill") return;
+    if (
+      phaseRef.current === "challenge" ||
+      phaseRef.current === "drill" ||
+      phaseRef.current === "arming" ||
+      phaseRef.current === "placing"
+    ) {
+      return;
+    }
     primeAudio();
     setRoundKind("drill");
     drillIdRef.current = id;
-    drillRef.current = new DrillRound(id);
+    drillRef.current = null;
     setDrillResult(null);
+    rememberPending(null);
+    setSaveNote(null);
     setDrillOpen(false);
+    setRunning(false);
+    phaseRef.current = "placing";
+    setPhase("placing");
+  }
+
+  function commitPlacement() {
+    const id = drillIdRef.current;
+    if (!id || phaseRef.current !== "placing") return;
+    setPreview([]);
+    drillRef.current = new DrillRound(id);
     setRunning(false);
     armStartRef.current = performance.now();
     armTextRef.current = "3";
@@ -404,6 +474,14 @@ export default function DribbleLab({
     phaseRef.current = "arming";
     setPhase("arming");
     publishDrill(false);
+  }
+
+  function stopDrillEarly() {
+    if (shouldStoreRound("cancelled")) {
+      finishDrill();
+      return;
+    }
+    clearRound();
   }
 
   function startFree() {
@@ -419,6 +497,7 @@ export default function DribbleLab({
   function startChallenge() {
     if (!sourceReady) return;
     if (
+      phaseRef.current === "placing" ||
       phaseRef.current === "arming" ||
       phaseRef.current === "challenge" ||
       phaseRef.current === "drill"
@@ -440,17 +519,15 @@ export default function DribbleLab({
 
   function onPrimary() {
     const phaseNow = phaseRef.current;
-    if (phaseNow === "arming" && roundKindRef.current === "drill") {
-      setRoundKind("challenge");
-      drillRef.current = null;
-      setDrillView(null);
-      stopCounting();
+    if (
+      phaseNow === "placing" ||
+      phaseNow === "drill" ||
+      (phaseNow === "arming" && roundKindRef.current === "drill")
+    ) {
+      stopDrillEarly();
       return;
     }
-    if (phaseNow === "drill") {
-      finishDrill();
-      return;
-    }
+    if (phaseNow === "result" || phaseNow === "drill-result") return;
     if (phaseNow === "arming" || phaseNow === "free" || phaseNow === "challenge") {
       stopCounting();
       return;
@@ -554,12 +631,12 @@ export default function DribbleLab({
   }
 
   function goHome() {
+    clearRound();
     stopCamera();
     void releaseWakeLock(sentinelRef.current);
     sentinelRef.current = null;
     setWakeHeld(false);
     wakeGen.current += 1;
-    stopCounting();
     setScreen("home");
     screenRef.current = "home";
     const canvas = overlayRef.current;
@@ -698,7 +775,7 @@ export default function DribbleLab({
       drillPaintRef.current = now;
       setDrillView({
         box,
-        label: targetLabel(step),
+        label: liveLabel(drillIdRef.current ?? "right-pound", round.index),
         hits: round.hits,
         averageMs: round.averageSplitMs(),
         bestSplitMs: round.bestSplitMs,
@@ -724,6 +801,20 @@ export default function DribbleLab({
       else setDemoTruth(null);
     };
   });
+
+  useEffect(() => {
+    if (phase !== "placing") return;
+    const id = drillIdRef.current;
+    if (!id) return;
+    const mirrored = mode === "demo" || actualFacing === "user";
+    setPreview(
+      drillPreviewSteps(id).map((step) => ({
+        key: `${step.side}-${step.height}`,
+        label: previewLabel(id, step),
+        box: placeBox(step, mirrored, swapSides, zones, null),
+      })),
+    );
+  }, [phase, zones, swapSides, mode, actualFacing]);
 
   useEffect(() => {
     saveTuning(tune);
@@ -893,6 +984,15 @@ export default function DribbleLab({
           onPrimary={onPrimary}
           onChallenge={startChallenge}
           onReset={() => {
+            if (
+              phaseRef.current === "placing" ||
+              phaseRef.current === "drill" ||
+              phaseRef.current === "drill-result" ||
+              phaseRef.current === "result" ||
+              (phaseRef.current === "arming" && roundKindRef.current === "drill")
+            ) {
+              if (!shouldStoreRound("cancelled")) clearRound();
+            }
             resetScore();
             stopCounting();
             sessionRef.current?.resetLock();
@@ -968,6 +1068,8 @@ export default function DribbleLab({
           }
           drill={{
             open: drillOpen,
+            placing: phase === "placing",
+            preview,
             showBox:
               roundKind === "drill" &&
               (phase === "arming" || phase === "drill") &&
@@ -980,8 +1082,9 @@ export default function DribbleLab({
             last: formatSplit(drillView?.lastSplitMs ?? null),
             flash: drillView?.flash ?? 0,
             swap: swapSides,
-            floorY: zones.floorY,
-            hipY: zones.hipY,
+            floorHeight: heightFromCanvasY(zones.floorY, FLOOR_CANVAS),
+            hipHeight: heightFromCanvasY(zones.hipY, HIP_CANVAS),
+            boxSize: sizeFromScale(zones.scale ?? 1),
             bests: drillBests,
             result:
               phase === "drill-result" && drillResult
@@ -992,48 +1095,59 @@ export default function DribbleLab({
                     bestSplit: formatSplit(drillResult.bestSplitMs),
                     improvedHits: drillResult.improvedHits,
                     improvedSplit: drillResult.improvedSplit,
-                    savedHits: drillResult.savedHits,
-                    note: saveNote,
                   }
                 : null,
+            savePrompt:
+              pending == null
+                ? null
+                : {
+                    players: players.map((row) => ({ id: row.id, name: row.name })),
+                    playerId: savePlayerId,
+                    saving,
+                    note: saveNote,
+                    onPlayer: (id) => {
+                      savePlayerIdRef.current = id;
+                      setSavePlayerId(id);
+                    },
+                    onSave: savePending,
+                    onDiscard: discardPending,
+                  },
             onOpen: () => {
               setDrillOpen((open) => !open);
               setColorOpen(false);
               setDebug(false);
             },
             onClose: () => setDrillOpen(false),
-            onStart: startDrill,
+            onStart: enterPlacement,
             onSwap: () => {
               setSwapSides((value) => {
                 swapRef.current = !value;
                 return !value;
               });
             },
-            onFloor: (value) => {
+            onFloorHeight: (height) => {
               setZones((current) => {
-                const next = { ...current, floorY: value };
+                const next = { ...current, floorY: canvasYFromHeight(height, FLOOR_CANVAS) };
                 zonesRef.current = next;
                 return next;
               });
             },
-            onHip: (value) => {
+            onHipHeight: (height) => {
               setZones((current) => {
-                const next = { ...current, hipY: value };
+                const next = { ...current, hipY: canvasYFromHeight(height, HIP_CANVAS) };
                 zonesRef.current = next;
                 return next;
               });
             },
-            onAgain: () => {
-              const id = drillIdRef.current;
-              if (id) startDrill(id);
+            onBoxSize: (size) => {
+              setZones((current) => {
+                const next = { ...current, scale: scaleFromSize(size) };
+                zonesRef.current = next;
+                return next;
+              });
             },
-            onDone: () => {
-              setRoundKind("challenge");
-              drillRef.current = null;
-              setDrillView(null);
-              setDrillResult(null);
-              stopCounting();
-            },
+            onBegin: commitPlacement,
+            onCancelPlacement: stopDrillEarly,
             locked: !plus,
             signedIn,
           }}

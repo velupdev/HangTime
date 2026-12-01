@@ -124,3 +124,27 @@ export async function writeDribbleSession(
     bests: bestsFromSessions(sessions),
   };
 }
+
+/** Deletes one round when this Plus member can see that player. Returns false if the row is not theirs. */
+export async function deleteDribbleSession(
+  sql: Sql,
+  userId: string,
+  sessionId: number,
+): Promise<boolean> {
+  if (!(await hasPlus(sql, userId))) throw new Error("HangTime Plus only.");
+  const rows = await sql<{ id: number }>`
+    delete from dribble_sessions s
+    using players p
+    where s.id = ${sessionId}
+      and s.player_id = p.id
+      and (
+        exists (
+          select 1 from team_members m
+          where m.team_id = p.team_id and m.user_id = ${userId}
+        )
+        or p.user_id = ${userId}
+      )
+    returning s.id
+  `;
+  return rows.length > 0;
+}

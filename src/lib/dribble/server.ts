@@ -2,7 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { parseDribbleSession, type DribbleHistory } from "@/lib/dribble/history-model";
-import { readDribbleHistory, writeDribbleSession } from "@/lib/dribble/history";
+import {
+  deleteDribbleSession as removeDribbleSession,
+  readDribbleHistory,
+  writeDribbleSession,
+} from "@/lib/dribble/history";
 
 export type { DribbleBest, DribbleHistory, DribbleSessionRow } from "@/lib/dribble/history-model";
 
@@ -32,4 +36,17 @@ export const saveDribbleSession = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const sql = await getSql();
     return writeDribbleSession(sql, context.userId, data);
+  });
+
+export const deleteDribbleSession = createServerFn({ method: "POST" })
+  .validator((id: number) => {
+    if (!Number.isInteger(id) || id <= 0) throw new Error("Unknown round.");
+    return id;
+  })
+  .middleware([authMiddleware])
+  .handler(async ({ context, data: id }) => {
+    const sql = await getSql();
+    const removed = await removeDribbleSession(sql, context.userId, id);
+    if (!removed) throw new Error("That round is not on your roster.");
+    return { ok: true as const };
   });

@@ -1,9 +1,18 @@
 import { describe, expect, it } from "./expect-shim.ts";
 import {
+  BOX_SCALE,
   DrillRound,
+  FLOOR_CANVAS,
+  HIP_CANVAS,
+  bounceMatchesStep,
+  canvasYFromHeight,
   circleHitsRect,
+  drillPreviewSteps,
+  heightFromCanvasY,
   placeBox,
+  scaleFromSize,
   screenSide,
+  sizeFromScale,
   targetAt,
   targetLabel,
   type PoseAnchors,
@@ -68,6 +77,82 @@ describe("screen sides", () => {
     expect(screenSide("right", true, true)).toBe("left");
   });
 
+  it("moves the box up the screen when the height slider goes up", () => {
+    const lowY = canvasYFromHeight(0, FLOOR_CANVAS);
+    const highY = canvasYFromHeight(1, FLOOR_CANVAS);
+    expect(highY).toBeLessThan(lowY);
+    expect(heightFromCanvasY(lowY, FLOOR_CANVAS)).toBeCloseTo(0);
+    expect(heightFromCanvasY(highY, FLOOR_CANVAS)).toBeCloseTo(1);
+    const low = placeBox(
+      { side: "right", height: "floor" },
+      true,
+      false,
+      { floorY: lowY, hipY: 0.42 },
+      null,
+    );
+    const high = placeBox(
+      { side: "right", height: "floor" },
+      true,
+      false,
+      { floorY: highY, hipY: 0.42 },
+      null,
+    );
+    expect(high.y).toBeLessThan(low.y);
+
+    const hipLow = canvasYFromHeight(0, HIP_CANVAS);
+    const hipHigh = canvasYFromHeight(1, HIP_CANVAS);
+    expect(hipHigh).toBeLessThan(hipLow);
+    const hipDown = placeBox(
+      { side: "left", height: "hip" },
+      true,
+      false,
+      { floorY: 0.66, hipY: hipLow },
+      null,
+    );
+    const hipUp = placeBox(
+      { side: "left", height: "hip" },
+      true,
+      false,
+      { floorY: 0.66, hipY: hipHigh },
+      null,
+    );
+    expect(hipUp.y).toBeLessThan(hipDown.y);
+  });
+
+  it("grows the target box when the size slider goes up", () => {
+    expect(scaleFromSize(0)).toBeCloseTo(BOX_SCALE.small);
+    expect(scaleFromSize(1)).toBeCloseTo(BOX_SCALE.large);
+    expect(sizeFromScale(scaleFromSize(0.4))).toBeCloseTo(0.4);
+    const small = placeBox(
+      { side: "center", height: "floor" },
+      true,
+      false,
+      { floorY: 0.66, hipY: 0.42, scale: scaleFromSize(0) },
+      null,
+    );
+    const large = placeBox(
+      { side: "center", height: "floor" },
+      true,
+      false,
+      { floorY: 0.66, hipY: 0.42, scale: scaleFromSize(1) },
+      null,
+    );
+    expect(large.w).toBeGreaterThan(small.w);
+    expect(large.h).toBeGreaterThan(small.h);
+  });
+
+  it("previews every distinct box for the selected drill", () => {
+    expect(drillPreviewSteps("right-pound")).toEqual([
+      { side: "right", height: "floor" },
+      { side: "right", height: "hip" },
+    ]);
+    expect(drillPreviewSteps("crossover").map((step) => `${step.side}-${step.height}`)).toEqual([
+      "center-floor",
+      "left-hip",
+      "right-hip",
+    ]);
+  });
+
   it("anchors a hip box on the pose landmark for that side", () => {
     const pose: PoseAnchors = {
       rightHip: { x: 0.3, y: 0.45 },
@@ -102,6 +187,49 @@ describe("hit detection", () => {
     expect(round.bestSplitMs).toBe(600);
     expect(round.averageSplitMs()).toBe(600);
     expect(round.step()).toEqual({ side: "right", height: "floor" });
+  });
+
+  it("pounds twice on the right, crosses, then twice on the left", () => {
+    const round = new DrillRound("pound-crossover");
+    expect(round.cue()).toBe("Right ×2");
+    expect(bounceMatchesStep(round.step(), "left")).toBe(false);
+    expect(bounceMatchesStep(round.step(), "right")).toBe(true);
+
+    const land = (side: "left" | "right" | "center", at: number) => {
+      const scored = round.update(bounceMatchesStep(round.step(), side), at);
+      round.update(false, at + 40);
+      return scored;
+    };
+
+    expect(land("left", 1000)).toBe(false);
+    expect(round.hits).toBe(0);
+    expect(round.cue()).toBe("Right ×2");
+
+    expect(round.update(bounceMatchesStep(round.step(), "right"), 1200)).toBe(true);
+    expect(round.cue()).toBe("Right ×1");
+    expect(round.update(true, 1300)).toBe(false);
+    expect(round.hits).toBe(1);
+    round.update(false, 1340);
+
+    expect(land("right", 1500)).toBe(true);
+    expect(round.cue()).toBe("Cross");
+    expect(land("left", 1700)).toBe(false);
+    expect(land("center", 1900)).toBe(true);
+    expect(round.cue()).toBe("Left ×2");
+
+    expect(land("left", 2100)).toBe(true);
+    expect(round.cue()).toBe("Left ×1");
+    expect(land("right", 2300)).toBe(false);
+    expect(land("left", 2500)).toBe(true);
+    expect(round.cue()).toBe("Cross");
+    expect(land("center", 2700)).toBe(true);
+    expect(round.cue()).toBe("Right ×2");
+    expect(round.hits).toBe(6);
+
+    expect(land("right", 3000)).toBe(true);
+    expect(land("right", 3200)).toBe(true);
+    expect(round.cue()).toBe("Cross");
+    expect(round.step()).toEqual({ side: "center", height: "floor" });
   });
 
   it("follows the crossover order as hits land", () => {

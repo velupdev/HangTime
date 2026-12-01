@@ -14,7 +14,13 @@ import {
   VolumeX,
 } from "lucide-react";
 import { DebugPanel } from "@/components/dribble/DebugPanel";
-import { DrillLayer, DrillPicker, type DrillChrome } from "@/components/dribble/DrillLayer";
+import {
+  DrillLayer,
+  DrillPicker,
+  PlacementDock,
+  SaveRoundCard,
+  type DrillChrome,
+} from "@/components/dribble/DrillLayer";
 import { Button } from "@/components/dribble/ui/button";
 import { cn } from "@/lib/utils";
 import { Slider } from "@/components/dribble/ui/slider";
@@ -268,26 +274,40 @@ function SessionChrome({
       <DrillLayer drill={drill} />
       {phase === "result" ? (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink/75 p-5">
-          <div className="pointer-events-auto w-full max-w-sm rounded-[1.75rem] bg-paper p-6 text-center text-ink">
-            <p className="text-sm font-semibold tracking-[0.16em] uppercase">30 seconds</p>
-            <p className="font-display text-8xl leading-none tabular-nums">{finalScore}</p>
-            <p className="text-lg font-semibold">{bounceWord(finalScore)}</p>
-            <h2 className="mt-2 font-display text-3xl leading-none">
-              {resultTitle(finalScore, previousBest, improved)}
-            </h2>
-            <p className="mt-2 text-sm leading-snug font-medium text-ink/75">
-              {resultDetail(finalScore, previousBest, improved, savedOn)}
-              {saveNote ? ` ${saveNote}` : ""}
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <Button size="lg" className="w-full" onClick={onAgain}>
-                Try again
-              </Button>
-              <Button size="lg" variant="outline" className="w-full" onClick={onDone}>
-                Keep practicing
-              </Button>
+          {drill.savePrompt ? (
+            <SaveRoundCard
+              eyebrow="30 seconds"
+              score={finalScore}
+              unit={bounceWord(finalScore)}
+              detail={
+                improved
+                  ? "That's a new best if you save it. Nothing is stored until you do."
+                  : "Save this round to the roster, or discard it."
+              }
+              prompt={drill.savePrompt}
+            />
+          ) : (
+            <div className="pointer-events-auto w-full max-w-sm rounded-[1.75rem] bg-paper p-6 text-center text-ink">
+              <p className="text-sm font-semibold tracking-[0.16em] uppercase">30 seconds</p>
+              <p className="font-display text-8xl leading-none tabular-nums">{finalScore}</p>
+              <p className="text-lg font-semibold">{bounceWord(finalScore)}</p>
+              <h2 className="mt-2 font-display text-3xl leading-none">
+                {resultTitle(finalScore, previousBest, improved)}
+              </h2>
+              <p className="mt-2 text-sm leading-snug font-medium text-ink/75">
+                {resultDetail(finalScore, previousBest, improved, savedOn)}
+                {saveNote ? ` ${saveNote}` : ""}
+              </p>
+              <div className="mt-5 flex flex-col gap-2">
+                <Button size="lg" className="w-full" onClick={onAgain}>
+                  Try again
+                </Button>
+                <Button size="lg" variant="outline" className="w-full" onClick={onDone}>
+                  Keep practicing
+                </Button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       ) : null}
 
@@ -351,6 +371,9 @@ function SessionChrome({
             </div>
           ) : null}
           <DrillPicker drill={drill} />
+          {drill.placing ? <PlacementDock drill={drill} /> : null}
+          {drill.placing ? null : (
+          <>
           <div className="pointer-events-auto flex flex-col gap-2 landscape:flex-row landscape:items-center">
             <Button
               size="default"
@@ -416,6 +439,8 @@ function SessionChrome({
               </DockButton>
             </div>
           ) : null}
+          </>
+          )}
         </div>
       </div>
     </div>
