@@ -100,9 +100,15 @@ function HomeScreen({
           with HangTime Plus. The video is never uploaded.
         </p>
         <div className="my-6 flex flex-col items-center" aria-hidden>
-          <div className="ball-bob relative size-36 rounded-full bg-[radial-gradient(circle_at_32%_30%,#ffb067,#ff6a1a_58%,#c2410c)] shadow-[0_18px_30px_rgba(0,0,0,0.35)]">
-            <span className="absolute top-2 bottom-2 left-1/2 w-1 -translate-x-1/2 rounded-full bg-ink/80" />
-            <span className="absolute inset-3 rounded-full border-[3px] border-ink/75" />
+          <div className="ball-bob relative size-36 overflow-hidden rounded-full bg-[radial-gradient(circle_at_32%_30%,#ffb067,#ff6a1a_58%,#c2410c)] shadow-[0_18px_30px_rgba(0,0,0,0.35)]">
+            <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full" aria-hidden="true">
+              <g fill="none" stroke="#1a120e" strokeWidth="2.4">
+                <circle cx="50" cy="50" r="48.8" />
+                <path d="M50 1.2V98.8M1.2 50H98.8" />
+                <circle cx="-3.7" cy="50" r="34.6" />
+                <circle cx="103.7" cy="50" r="34.6" />
+              </g>
+            </svg>
           </div>
           <div className="h-3 w-24 -translate-y-1 rounded-full bg-black/40 blur-[1px]" />
         </div>
