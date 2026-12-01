@@ -1,0 +1,425 @@
+import { useState, type ComponentProps, type RefObject } from "react";
+import {
+  Camera,
+  CircleHelp,
+  Home,
+  Palette,
+  Play,
+  RotateCcw,
+  SlidersHorizontal,
+  Square,
+  Target,
+  Timer,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { DebugPanel } from "@/components/dribble/DebugPanel";
+import { DrillLayer, DrillPicker, type DrillChrome } from "@/components/dribble/DrillLayer";
+import { Button } from "@/components/dribble/ui/button";
+import { cn } from "@/lib/utils";
+import { Slider } from "@/components/dribble/ui/slider";
+import { bounceWord, resultDetail, resultTitle } from "@/lib/dribble/challenge";
+import { cssColor, type ColorTarget } from "@/lib/dribble/color";
+import type { CameraState, SessionMode, SessionPhase } from "@/lib/dribble/status";
+import { statusLine } from "@/lib/dribble/status";
+import type { HudSnapshot } from "@/lib/dribble/visionSession";
+
+function DockButton({ className, ...props }: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className={cn("h-11 bg-ink/80 px-1 text-xs", className)}
+      {...props}
+    />
+  );
+}
+
+function SessionChrome({
+  mode,
+  cameraState,
+  cameraError,
+  fellBack,
+  wakeHeld,
+  phase,
+  secondsLeft,
+  armText,
+  showGo,
+  best,
+  finalScore,
+  improved,
+  previousBest,
+  target,
+  calibrated,
+  armTap,
+  tolerance,
+  amplitude,
+  cooldown,
+  debug,
+  sound,
+  hud,
+  demoTruth,
+  tapMessage,
+  sourceReady,
+  colorOpen,
+  maskRef,
+  sparkRef,
+  onHome,
+  onPrimary,
+  onChallenge,
+  onReset,
+  onFlip,
+  onToggleColor,
+  onToggleDebug,
+  onToggleSound,
+  onTolerance,
+  onAmplitude,
+  onCooldown,
+  onUseOrange,
+  onCloseColor,
+  onRetryCamera,
+  onStartDemo,
+  onAgain,
+  onDone,
+  onHelp,
+  drill,
+  heroLabel,
+  heroValue,
+  saveNote,
+  savedOn = "player",
+}: {
+  mode: SessionMode;
+  cameraState: CameraState;
+  cameraError: string | null;
+  fellBack: boolean;
+  wakeHeld: boolean;
+  phase: SessionPhase;
+  secondsLeft: number;
+  armText: string;
+  showGo: boolean;
+  best: number | null;
+  finalScore: number;
+  improved: boolean;
+  previousBest: number | null;
+  target: ColorTarget;
+  calibrated: boolean;
+  armTap: boolean;
+  tolerance: number;
+  amplitude: number;
+  cooldown: number;
+  debug: boolean;
+  sound: boolean;
+  hud: HudSnapshot;
+  demoTruth: number | null;
+  tapMessage: string | null;
+  sourceReady: boolean;
+  colorOpen: boolean;
+  maskRef: RefObject<HTMLCanvasElement | null>;
+  sparkRef: RefObject<HTMLCanvasElement | null>;
+  onHome: () => void;
+  onPrimary: () => void;
+  onChallenge: () => void;
+  onReset: () => void;
+  onFlip: () => void;
+  onToggleColor: () => void;
+  onToggleDebug: () => void;
+  onToggleSound: () => void;
+  onTolerance: (value: number) => void;
+  onAmplitude: (value: number) => void;
+  onCooldown: (value: number) => void;
+  onUseOrange: () => void;
+  onCloseColor: () => void;
+  onRetryCamera: () => void;
+  onStartDemo: () => void;
+  onAgain: () => void;
+  onDone: () => void;
+  onHelp: () => void;
+  drill: DrillChrome;
+  heroLabel: string;
+  heroValue: number;
+  saveNote?: string | null;
+  savedOn?: "player" | "phone";
+}) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const running = phase === "free" || phase === "challenge" || phase === "drill";
+  const status = statusLine({
+    mode,
+    cameraState,
+    found: hud.found,
+    calibrated,
+    armTap,
+    phase,
+  });
+  const primary = phase === "arming" ? "Cancel" : running ? "Stop" : "Start counting";
+  const safeX =
+    "px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]";
+
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      <div
+        className={`absolute inset-x-0 top-0 pt-[max(0.5rem,env(safe-area-inset-top))] ${safeX}`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="pointer-events-auto flex items-start gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="bg-ink/80"
+              onClick={onHome}
+              aria-label="Home"
+            >
+              <Home aria-hidden />
+              Home
+            </Button>
+            <div className="rounded-2xl bg-ink/80 px-3 py-1.5">
+              <p className="text-[0.65rem] font-semibold tracking-[0.16em] text-paper/70 uppercase">
+                {heroLabel}
+              </p>
+              <p
+                id="dribble-count"
+                className="font-display text-5xl leading-none tabular-nums text-paper landscape:text-4xl"
+                aria-live="polite"
+              >
+                {heroValue}
+              </p>
+              {phase === "drill" ? (
+                <p className="mt-1 text-[0.7rem] font-semibold text-paper/80">
+                  {drill.average} avg · {drill.last} last · {drill.best} best
+                </p>
+              ) : null}
+            </div>
+          </div>
+          {phase === "challenge" || phase === "drill" ? (
+            <div className="pointer-events-none rounded-2xl bg-sun px-3 py-1.5 text-ink">
+              <p className="text-[0.65rem] font-semibold tracking-[0.16em] uppercase">Left</p>
+              <p
+                id="challenge-seconds"
+                className="font-display text-5xl leading-none tabular-nums landscape:text-4xl"
+              >
+                {secondsLeft}
+              </p>
+            </div>
+          ) : null}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p
+            className="flex max-w-[18rem] items-center gap-2 rounded-full bg-ink/80 px-3 py-1.5 text-sm font-semibold text-paper"
+            role="status"
+          >
+            {calibrated ? (
+              <span
+                className="size-4 shrink-0 rounded-full border border-paper"
+                style={{ background: cssColor(target) }}
+                aria-hidden
+              />
+            ) : null}
+            {tapMessage ?? status}
+          </p>
+          {mode === "demo" ? (
+            <p className="rounded-full bg-mint px-3 py-1.5 text-sm font-bold text-ink">Practice</p>
+          ) : null}
+          {best != null ? (
+            <p className="rounded-full bg-ink/80 px-3 py-1.5 text-sm font-semibold text-sun">
+              Best {best}
+            </p>
+          ) : null}
+          {fellBack && mode === "camera" ? (
+            <p className="rounded-full bg-ink/80 px-3 py-1.5 text-sm font-semibold text-paper">
+              Front camera
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      {phase === "arming" ? (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+          <p className="font-display text-[7rem] leading-none text-paper drop-shadow-[0_8px_0_rgba(0,0,0,0.45)]">
+            {armText}
+          </p>
+        </div>
+      ) : null}
+      {showGo && phase === "challenge" ? (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+          <p className="font-display text-[7rem] leading-none text-mint drop-shadow-[0_8px_0_rgba(0,0,0,0.45)]">
+            GO
+          </p>
+        </div>
+      ) : null}
+
+      {mode === "camera" && cameraState === "error" ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-5">
+          <div className="pointer-events-auto w-full max-w-sm rounded-[1.75rem] bg-paper p-5 text-ink">
+            <h2 className="font-display text-3xl leading-none">Camera is off</h2>
+            <p className="mt-2 text-sm leading-snug font-medium">{cameraError}</p>
+            <div className="mt-4 flex flex-col gap-2">
+              <Button size="lg" className="w-full" onClick={onRetryCamera}>
+                <Camera aria-hidden />
+                Try the camera again
+              </Button>
+              <Button size="lg" variant="sun" className="w-full" onClick={onStartDemo}>
+                <Play aria-hidden />
+                Watch a practice bounce
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <DrillLayer drill={drill} />
+      {phase === "result" ? (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink/75 p-5">
+          <div className="pointer-events-auto w-full max-w-sm rounded-[1.75rem] bg-paper p-6 text-center text-ink">
+            <p className="text-sm font-semibold tracking-[0.16em] uppercase">30 seconds</p>
+            <p className="font-display text-8xl leading-none tabular-nums">{finalScore}</p>
+            <p className="text-lg font-semibold">{bounceWord(finalScore)}</p>
+            <h2 className="mt-2 font-display text-3xl leading-none">
+              {resultTitle(finalScore, previousBest, improved)}
+            </h2>
+            <p className="mt-2 text-sm leading-snug font-medium text-ink/75">
+              {resultDetail(finalScore, previousBest, improved, savedOn)}
+              {saveNote ? ` ${saveNote}` : ""}
+            </p>
+            <div className="mt-5 flex flex-col gap-2">
+              <Button size="lg" className="w-full" onClick={onAgain}>
+                Try again
+              </Button>
+              <Button size="lg" variant="outline" className="w-full" onClick={onDone}>
+                Keep practicing
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <div
+        className={`pointer-events-none absolute inset-x-0 bottom-0 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${safeX}`}
+      >
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/55 to-transparent" />
+        <div className="relative flex flex-col gap-2">
+          {colorOpen ? (
+            <section className="pointer-events-auto max-h-[min(11.5rem,34dvh)] overflow-y-auto rounded-2xl bg-ink/92 p-3 text-paper">
+              <p className="text-sm font-semibold">Tap the ball in the picture.</p>
+              <div className="mt-2 flex items-center gap-3">
+                <span
+                  className="size-8 shrink-0 rounded-full border-2 border-paper"
+                  style={{ background: cssColor(target) }}
+                  aria-hidden
+                />
+                <span className="text-xs font-medium text-paper/75">
+                  {calibrated ? "Saved from your tap" : "Typical orange, until you tap"}
+                </span>
+              </div>
+              <label className="mt-2 block text-sm font-semibold">
+                <span className="flex justify-between">
+                  <span>Color match</span>
+                  <span className="text-mint tabular-nums">{Math.round(tolerance * 100)}</span>
+                </span>
+                <Slider
+                  aria-label="Color match"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={[tolerance]}
+                  onValueChange={(next) => onTolerance(next[0] ?? tolerance)}
+                />
+              </label>
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <Button size="sm" variant="ghost" className="bg-white/10" onClick={onUseOrange}>
+                  Typical orange
+                </Button>
+                <Button size="sm" variant="paper" onClick={onCloseColor}>
+                  Done
+                </Button>
+              </div>
+            </section>
+          ) : null}
+          {debug ? (
+            <div className="pointer-events-auto max-h-[min(16rem,38dvh)] overflow-y-auto rounded-2xl">
+              <DebugPanel
+                hud={hud}
+                amplitude={amplitude}
+                cooldown={cooldown}
+                tolerance={tolerance}
+                demoTruth={demoTruth}
+                wakeHeld={wakeHeld}
+                maskRef={maskRef}
+                sparkRef={sparkRef}
+                onAmplitude={onAmplitude}
+                onCooldown={onCooldown}
+                onTolerance={onTolerance}
+              />
+            </div>
+          ) : null}
+          <DrillPicker drill={drill} />
+          <div className="pointer-events-auto flex flex-col gap-2 landscape:flex-row landscape:items-center">
+            <Button
+              size="default"
+              className="h-12 w-full landscape:w-44 landscape:shrink-0"
+              variant={running || phase === "arming" ? "coral" : "primary"}
+              onClick={onPrimary}
+              disabled={!sourceReady && phase !== "arming" && !running}
+            >
+              {running || phase === "arming" ? <Square aria-hidden /> : <Play aria-hidden />}
+              {primary}
+            </Button>
+            <div className="grid grid-cols-4 gap-2 landscape:flex landscape:min-w-0 landscape:flex-1">
+              <DockButton
+                onClick={drill.onOpen}
+                disabled={!sourceReady || phase === "drill"}
+                data-testid="dribble-drills"
+              >
+                <Target aria-hidden />
+                Drills
+              </DockButton>
+              <DockButton
+                onClick={onChallenge}
+                disabled={
+                  !sourceReady || phase === "arming" || phase === "challenge" || phase === "drill"
+                }
+              >
+                <Timer aria-hidden />
+                30s
+              </DockButton>
+              <DockButton onClick={onReset}>
+                <RotateCcw aria-hidden />
+                Reset
+              </DockButton>
+              <DockButton onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen}>
+                {moreOpen ? "Less" : "More"}
+              </DockButton>
+            </div>
+          </div>
+          {moreOpen ? (
+            <div className="pointer-events-auto grid grid-cols-3 gap-2">
+              <DockButton
+                onClick={mode === "demo" ? onRetryCamera : onFlip}
+                disabled={mode === "camera" && cameraState !== "on"}
+              >
+                <Camera aria-hidden />
+                {mode === "demo" ? "Camera" : "Flip"}
+              </DockButton>
+              <DockButton onClick={onToggleColor} disabled={!sourceReady} aria-pressed={colorOpen}>
+                <Palette aria-hidden />
+                Color
+              </DockButton>
+              <DockButton onClick={onToggleDebug} aria-pressed={debug}>
+                <SlidersHorizontal aria-hidden />
+                {debug ? "Hide" : "Tune"}
+              </DockButton>
+              <DockButton onClick={onToggleSound}>
+                {sound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
+                {sound ? "Sound" : "Muted"}
+              </DockButton>
+              <DockButton onClick={onHelp}>
+                <CircleHelp aria-hidden />
+                Help
+              </DockButton>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export { SessionChrome };

@@ -22,7 +22,7 @@ function Terms() {
       <h1 className="font-display mt-1 text-4xl font-extrabold tracking-wide sm:text-5xl">
         Terms
       </h1>
-      <p className="mt-2 text-sm text-muted">Last updated September 18, 2026</p>
+      <p className="mt-2 text-sm text-muted">Last updated November 30, 2026</p>
 
       <div className="mt-8 space-y-6 text-sm leading-relaxed text-fg">
         <p>
@@ -52,9 +52,12 @@ function Terms() {
           </h2>
           <p>
             Plus is an optional paid layer: save jumps to a name, track a
-            roster over time. The founding offer is $10 once, limited to the
-            first 100 members. After that we may change what Plus costs or
-            includes. Measuring on the home page stays free.
+            roster over time, and unlock Dribble Lab target drills. The founding
+            offer is $10 once, limited to the first 100 members. After that we
+            may change what Plus costs or includes. Measuring a vertical in
+            Jump Lab stays free. The Dribble Lab bounce counter stays free. The
+            video stays on your phone. With Plus, a finished 30-second round can
+            be saved to a roster name.
           </p>
           <p>
             Payments go through Stripe. Founding lifetime means that HangTime
@@ -113,8 +116,8 @@ function Terms() {
             The site as-is
           </h2>
           <p>
-            HangTime is provided as-is. Jump numbers can be wrong. Hosting can
-            go down. We are not liable for lost roster data, a missed cut, or
+            HangTime is provided as-is. Jump numbers and dribble counts can be
+            wrong. Hosting can go down. We are not liable for lost roster data, a missed cut, or
             anything that happens after you use a number from the tool. If the
             law where you live does not allow that limit, it applies only as
             far as it can.

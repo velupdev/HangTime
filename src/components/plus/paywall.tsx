@@ -104,7 +104,7 @@ export function PlusPaywall({ onUnlocked }: { onUnlocked: () => void }) {
         <li>Log every jump and see progress over a season</li>
         <li>One athlete, or a full roster of players</li>
         <li>Save a measurement from HangTime straight to a name</li>
-        <li>Measuring verticals on the home page stays free</li>
+        <li>Measuring verticals in Jump Lab stays free</li>
       </ul>
       {lifetimeOpen ? (
         <Button type="button" variant="primary" className="mt-6 w-full" onClick={startCheckout}>

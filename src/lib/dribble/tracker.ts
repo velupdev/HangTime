@@ -1,0 +1,334 @@
+import {
+  isSkinPixel,
+  matchesRgb,
+  rgbToHsv,
+  type ColorTarget,
+  type ColorTolerance,
+} from "./color.ts";
+
+export type BallHit = {
+  /** Center, in pixels of the small processed frame. */
+  x: number;
+  y: number;
+  radius: number;
+  area: number;
+};
+
+export type HeadBox = { minX: number; minY: number; maxX: number; maxY: number };
+
+/** Largest skin patch in the upper frame. The ball is held below this. */
+export function findHeadBox(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): HeadBox | null {
+  const cols = 12;
+  const rows = 16;
+  const counts = new Int32Array(cols * rows);
+  const cellW = width / cols;
+  const cellH = height / rows;
+  const yLimit = height * 0.58;
+  for (let y = 0; y < yLimit; y++) {
+    for (let x = 0; x < width; x++) {
+      const o = (y * width + x) * 4;
+      const hsv = rgbToHsv(data[o] ?? 0, data[o + 1] ?? 0, data[o + 2] ?? 0);
+      if (!isSkinPixel(hsv)) continue;
+      const gx = Math.min(cols - 1, Math.floor(x / cellW));
+      const gy = Math.min(rows - 1, Math.floor(y / cellH));
+      const cell = gy * cols + gx;
+      counts[cell] = (counts[cell] ?? 0) + 1;
+    }
+  }
+  const topCells = Math.floor(rows * 0.48) * cols;
+  let best = 0;
+  let bestI = -1;
+  for (let i = 0; i < topCells; i++) {
+    const count = counts[i] ?? 0;
+    if (count > best) {
+      best = count;
+      bestI = i;
+    }
+  }
+  const minCount = cellW * cellH * 0.22;
+  if (bestI < 0 || best < minCount) return null;
+  const seen = new Uint8Array(cols * rows);
+  const stack = [bestI];
+  seen[bestI] = 1;
+  let minGX = cols;
+  let maxGX = 0;
+  let minGY = rows;
+  let maxGY = 0;
+  const thresh = minCount * 0.4;
+  while (stack.length > 0) {
+    const i = stack.pop() ?? 0;
+    const gx = i % cols;
+    const gy = Math.floor(i / cols);
+    if (gx < minGX) minGX = gx;
+    if (gx > maxGX) maxGX = gx;
+    if (gy < minGY) minGY = gy;
+    if (gy > maxGY) maxGY = gy;
+    const neighbors = [i - 1, i + 1, i - cols, i + cols];
+    for (const next of neighbors) {
+      if (next < 0 || next >= cols * rows) continue;
+      if (seen[next]) continue;
+      if (gx === 0 && next === i - 1) continue;
+      if (gx === cols - 1 && next === i + 1) continue;
+      if (Math.floor(next / cols) > rows * 0.42) continue;
+      if ((counts[next] ?? 0) < thresh) continue;
+      seen[next] = 1;
+      stack.push(next);
+    }
+  }
+  return {
+    minX: Math.max(0, minGX * cellW - cellW * 0.35),
+    minY: Math.max(0, minGY * cellH - cellH * 0.25),
+    maxX: Math.min(width - 1, (maxGX + 1) * cellW + cellW * 0.35),
+    maxY: Math.min(height * 0.48, (maxGY + 1) * cellH + cellH * 0.25),
+  };
+}
+
+export type TrackParams = {
+  target: ColorTarget;
+  tolerance: ColorTolerance;
+  minArea: number;
+  /** Reject a blob bigger than this fraction of the frame (an orange wall). */
+  maxAreaRatio: number;
+  /** Last ball center. When set, we stay with a blob near it. */
+  prior: { x: number; y: number } | null;
+  /** Search radius around `prior`. 0 searches the whole frame. */
+  gatePx: number;
+  /** When we already have a lock, ignore blobs much bigger or smaller than the ball. */
+  areaHint?: number | null;
+};
+
+/**
+ * Finds the roundest large blob of the target color.
+ * The mask is valid until the next `find` call: 0 background, 1 other color,
+ * 2 the blob we kept. A 2-pixel dilate bridges basketball seams.
+ */
+export class ColorTracker {
+  private width = 0;
+  private height = 0;
+  private match = new Uint8Array(0);
+  private dilated = new Uint8Array(0);
+  private labels = new Int32Array(0);
+  private parent = new Int32Array(0);
+  private rank = new Int16Array(0);
+  private area = new Int32Array(0);
+  private sumX = new Float64Array(0);
+  private sumY = new Float64Array(0);
+  private minX = new Int32Array(0);
+  private maxX = new Int32Array(0);
+  private minY = new Int32Array(0);
+  private maxY = new Int32Array(0);
+  mask = new Uint8Array(0);
+
+  find(
+    data: Uint8ClampedArray,
+    width: number,
+    height: number,
+    params: TrackParams,
+  ): BallHit | null {
+    const n = width * height;
+    this.ensure(width, height);
+    const { match, dilated, labels } = this;
+
+    for (let i = 0; i < n; i++) {
+      const o = i * 4;
+      match[i] = matchesRgb(
+        data[o] ?? 0,
+        data[o + 1] ?? 0,
+        data[o + 2] ?? 0,
+        params.target,
+        params.tolerance,
+      )
+        ? 1
+        : 0;
+    }
+
+    dilated.fill(0);
+    const radius = 2;
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      for (let x = 0; x < width; x++) {
+        if (!match[row + x]) continue;
+        const y0 = Math.max(0, y - radius);
+        const y1 = Math.min(height - 1, y + radius);
+        const x0 = Math.max(0, x - radius);
+        const x1 = Math.min(width - 1, x + radius);
+        for (let yy = y0; yy <= y1; yy++) {
+          const drow = yy * width;
+          for (let xx = x0; xx <= x1; xx++) dilated[drow + xx] = 1;
+        }
+      }
+    }
+
+    labels.fill(0);
+    let nextLabel = 1;
+
+    const findRoot = (id: number): number => {
+      let root = id;
+      while (this.parent[root] !== root) root = this.parent[root] ?? root;
+      let cursor = id;
+      while (cursor !== root) {
+        const next = this.parent[cursor] ?? root;
+        this.parent[cursor] = root;
+        cursor = next;
+      }
+      return root;
+    };
+
+    const union = (a: number, b: number) => {
+      const ra = findRoot(a);
+      const rb = findRoot(b);
+      if (ra === rb) return;
+      const rankA = this.rank[ra] ?? 0;
+      const rankB = this.rank[rb] ?? 0;
+      if (rankA < rankB) this.parent[ra] = rb;
+      else if (rankA > rankB) this.parent[rb] = ra;
+      else {
+        this.parent[rb] = ra;
+        this.rank[ra] = rankA + 1;
+      }
+    };
+
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        if (!dilated[i]) continue;
+        let primary = 0;
+        const consider = (nx: number, ny: number) => {
+          if (nx < 0 || ny < 0 || nx >= width) return;
+          const lab = labels[ny * width + nx] ?? 0;
+          if (!lab) return;
+          if (!primary) primary = lab;
+          else if (lab !== primary) union(primary, lab);
+        };
+        consider(x - 1, y);
+        consider(x - 1, y - 1);
+        consider(x, y - 1);
+        consider(x + 1, y - 1);
+        if (!primary) {
+          this.parent[nextLabel] = nextLabel;
+          this.rank[nextLabel] = 0;
+          labels[i] = nextLabel;
+          nextLabel += 1;
+        } else {
+          labels[i] = primary;
+        }
+      }
+    }
+
+    this.area.fill(0);
+    for (let i = 0; i < n; i++) {
+      const lab = labels[i] ?? 0;
+      if (!lab) continue;
+      const root = findRoot(lab);
+      labels[i] = root;
+      const x = i % width;
+      const y = (i / width) | 0;
+      const area = this.area[root] ?? 0;
+      if (area === 0) {
+        this.area[root] = 1;
+        this.sumX[root] = x;
+        this.sumY[root] = y;
+        this.minX[root] = x;
+        this.maxX[root] = x;
+        this.minY[root] = y;
+        this.maxY[root] = y;
+      } else {
+        this.area[root] = area + 1;
+        this.sumX[root] = (this.sumX[root] ?? 0) + x;
+        this.sumY[root] = (this.sumY[root] ?? 0) + y;
+        if (x < (this.minX[root] ?? x)) this.minX[root] = x;
+        if (x > (this.maxX[root] ?? x)) this.maxX[root] = x;
+        if (y < (this.minY[root] ?? y)) this.minY[root] = y;
+        if (y > (this.maxY[root] ?? y)) this.maxY[root] = y;
+      }
+    }
+
+    const frameArea = width * height;
+    const head = findHeadBox(data, width, height);
+    let bestRoot = 0;
+    let bestArea = 0;
+    let best: BallHit | null = null;
+
+    for (let root = 1; root < nextLabel; root++) {
+      const area = this.area[root] ?? 0;
+      if (area === 0) continue;
+      if (area < params.minArea) continue;
+      if (area > frameArea * params.maxAreaRatio) continue;
+      const minX = this.minX[root] ?? 0;
+      const maxX = this.maxX[root] ?? 0;
+      const minY = this.minY[root] ?? 0;
+      const maxY = this.maxY[root] ?? 0;
+      const bw = maxX - minX + 1;
+      const bh = maxY - minY + 1;
+      // A ball is round. A person, arm, or face is long.
+      if (bw > width * 0.42 || bh > height * 0.55) continue;
+      const aspect = bw / bh;
+      if (aspect < 0.62 || aspect > 1.6) continue;
+      const fill = area / (bw * bh);
+      if (fill < 0.46) continue;
+      if (params.areaHint && params.areaHint > 0) {
+        if (area > params.areaHint * 2.4 || area < params.areaHint * 0.35) continue;
+      }
+      const cx = (this.sumX[root] ?? 0) / area;
+      const cy = (this.sumY[root] ?? 0) / area;
+      if (head && cx >= head.minX && cx <= head.maxX && cy >= head.minY && cy <= head.maxY) {
+        continue;
+      }
+      if (params.prior && params.gatePx > 0) {
+        const dx = cx - params.prior.x;
+        const dy = cy - params.prior.y;
+        if (dx * dx + dy * dy > params.gatePx * params.gatePx) continue;
+      }
+      // Prefer round blobs near the last ball, not the biggest warm patch.
+      const roundness = fill * (1 - Math.min(1, Math.abs(aspect - 1)));
+      let score = roundness * Math.sqrt(area);
+      if (params.prior && params.gatePx > 0) {
+        const dist = Math.hypot(cx - params.prior.x, cy - params.prior.y);
+        score /= 1 + dist / Math.max(8, params.gatePx);
+      }
+      if (head && cy < head.maxY) score *= 0.2;
+      if (score > bestArea) {
+        bestArea = score;
+        bestRoot = root;
+        best = { x: cx, y: cy, radius: (bw + bh) / 4, area };
+      }
+    }
+
+    const mask = this.mask;
+    if (bestRoot === 0) {
+      for (let i = 0; i < n; i++) mask[i] = dilated[i] ? 1 : 0;
+    } else {
+      for (let i = 0; i < n; i++) {
+        if (labels[i] === bestRoot) mask[i] = 2;
+        else if (dilated[i]) mask[i] = 1;
+        else mask[i] = 0;
+      }
+    }
+
+    return best;
+  }
+
+  private ensure(width: number, height: number) {
+    const n = width * height;
+    if (this.match.length === n && this.width === width && this.height === height) return;
+    this.width = width;
+    this.height = height;
+    this.match = new Uint8Array(n);
+    this.dilated = new Uint8Array(n);
+    this.labels = new Int32Array(n);
+    this.parent = new Int32Array(n + 1);
+    this.rank = new Int16Array(n + 1);
+    this.area = new Int32Array(n + 1);
+    this.sumX = new Float64Array(n + 1);
+    this.sumY = new Float64Array(n + 1);
+    this.minX = new Int32Array(n + 1);
+    this.maxX = new Int32Array(n + 1);
+    this.minY = new Int32Array(n + 1);
+    this.maxY = new Int32Array(n + 1);
+    this.mask = new Uint8Array(n);
+  }
+}

@@ -22,7 +22,7 @@ function Privacy() {
       <h1 className="font-display mt-1 text-4xl font-extrabold tracking-wide sm:text-5xl">
         Privacy
       </h1>
-      <p className="mt-2 text-sm text-muted">Last updated October 6, 2026</p>
+      <p className="mt-2 text-sm text-muted">Last updated November 30, 2026</p>
 
       <div className="mt-8 space-y-6 text-sm leading-relaxed text-fg">
         <p>
@@ -69,6 +69,14 @@ function Privacy() {
             If you log jumps, we store what you save: player names you type,
             jump height, flight time, capture rate, and the date. We do not
             store the video with those results.
+          </p>
+          <p>
+            Dribble Lab uses the front camera to follow the ball in the
+            browser. That video is processed on your phone and is never
+            uploaded. The bounce counter works without an account, and a
+            30-second best can stay on that phone. With HangTime Plus, a
+            finished round can be saved to a roster player: the drill, hit
+            count, split times, and the date. We do not store the picture.
           </p>
         </section>
 
@@ -146,7 +154,7 @@ function Privacy() {
           <p>
             To close a HangTime Plus account or delete a roster, email us from
             the same Google address you signed in with. We will delete the
-            account, player names, and saved jumps tied to it.
+            account, player names, saved jumps, and saved dribble rounds tied to it.
           </p>
         </section>
 

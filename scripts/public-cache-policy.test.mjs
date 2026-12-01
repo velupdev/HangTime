@@ -15,6 +15,10 @@ const functionPaths = [
   "/terms",
   "/login",
   "/plus",
+  "/dribble",
+  "/dribble/",
+  "/jump",
+  "/jump/",
   "/admin",
   "/join/abc",
   "/join/abc/",
@@ -62,7 +66,7 @@ test("function allowlist matches the Vercel route expression", () => {
 
 test("public documents are the cacheable shells only", () => {
   assert.equal(normalizePath("/privacy/"), "/privacy");
-  for (const path of ["/", "/privacy", "/terms", "/login", "/plus"]) {
+  for (const path of ["/", "/privacy", "/terms", "/login", "/plus", "/dribble", "/jump"]) {
     assert.equal(isPublicDocument(path), true, path);
   }
   for (const path of [

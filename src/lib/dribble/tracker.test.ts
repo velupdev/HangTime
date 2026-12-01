@@ -1,0 +1,163 @@
+import { describe, expect, it } from "./expect-shim.ts";
+import {
+  hsvToRgb,
+  matchesRgb,
+  ORANGE_BALL,
+  sampleColor,
+  sampleIsSkin,
+  toleranceFromLevel,
+} from "./color.ts";
+import { ColorTracker, type TrackParams } from "./tracker.ts";
+
+const orange = hsvToRgb(ORANGE_BALL.h, ORANGE_BALL.s, ORANGE_BALL.v);
+
+function blank(width: number, height: number, rgb: [number, number, number]) {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    data[i * 4] = rgb[0];
+    data[i * 4 + 1] = rgb[1];
+    data[i * 4 + 2] = rgb[2];
+    data[i * 4 + 3] = 255;
+  }
+  return data;
+}
+
+function disc(
+  data: Uint8ClampedArray,
+  width: number,
+  cx: number,
+  cy: number,
+  radius: number,
+  rgb: [number, number, number],
+) {
+  const height = data.length / 4 / width;
+  const r2 = radius * radius;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy > r2) continue;
+      const o = (y * width + x) * 4;
+      data[o] = rgb[0];
+      data[o + 1] = rgb[1];
+      data[o + 2] = rgb[2];
+    }
+  }
+}
+
+function params(extra: Partial<TrackParams> = {}): TrackParams {
+  return {
+    target: ORANGE_BALL,
+    tolerance: toleranceFromLevel(0.45),
+    minArea: 40,
+    maxAreaRatio: 0.4,
+    prior: null,
+    gatePx: 0,
+    ...extra,
+  };
+}
+
+describe("ColorTracker", () => {
+  it("finds the center of an orange ball", () => {
+    const data = blank(160, 120, [36, 48, 56]);
+    disc(data, 160, 80, 60, 14, [orange.r, orange.g, orange.b]);
+    const hit = new ColorTracker().find(data, 160, 120, params());
+    expect(hit).not.toBeNull();
+    expect(hit?.x).toBeCloseTo(80, 0);
+    expect(hit?.y).toBeCloseTo(60, 0);
+  });
+
+  it("bridges black seams instead of splitting the ball", () => {
+    const data = blank(160, 120, [36, 48, 56]);
+    disc(data, 160, 90, 50, 16, [orange.r, orange.g, orange.b]);
+    for (let y = 34; y <= 66; y++) {
+      const o = (y * 160 + 90) * 4;
+      data[o] = 10;
+      data[o + 1] = 8;
+      data[o + 2] = 8;
+    }
+    for (let x = 74; x <= 106; x++) {
+      const o = (50 * 160 + x) * 4;
+      data[o] = 10;
+      data[o + 1] = 8;
+      data[o + 2] = 8;
+    }
+    const hit = new ColorTracker().find(data, 160, 120, params());
+    expect(hit).not.toBeNull();
+    expect(Math.abs((hit?.x ?? 0) - 90)).toBeLessThan(4);
+    expect(Math.abs((hit?.y ?? 0) - 50)).toBeLessThan(4);
+  });
+
+  it("stays with the blob near the previous lock when a bigger orange thing is in frame", () => {
+    const data = blank(160, 120, [36, 48, 56]);
+    disc(data, 160, 30, 40, 10, [orange.r, orange.g, orange.b]);
+    disc(data, 160, 120, 80, 18, [orange.r, orange.g, orange.b]);
+    const hit = new ColorTracker().find(
+      data,
+      160,
+      120,
+      params({ prior: { x: 30, y: 40 }, gatePx: 30 }),
+    );
+    expect(hit).not.toBeNull();
+    expect(hit?.x).toBeLessThan(50);
+  });
+
+  it("keeps a sampled ball instead of a face or a person", () => {
+    const skin: [number, number, number] = [214, 156, 130];
+    const data = blank(160, 120, [36, 48, 56]);
+    disc(data, 160, 48, 36, 22, skin);
+    disc(data, 160, 118, 86, 12, [orange.r, orange.g, orange.b]);
+    const hit = new ColorTracker().find(data, 160, 120, params());
+    expect(hit).not.toBeNull();
+    expect(hit?.x ?? 0).toBeGreaterThan(90);
+
+    const crowded = blank(160, 120, [36, 48, 56]);
+    disc(crowded, 160, 28, 90, 11, [orange.r, orange.g, orange.b]);
+    disc(crowded, 160, 130, 30, 16, [orange.r, orange.g, orange.b]);
+    const stayed = new ColorTracker().find(
+      crowded,
+      160,
+      120,
+      params({ prior: { x: 28, y: 90 }, gatePx: 26, areaHint: 380 }),
+    );
+    expect(stayed).not.toBeNull();
+    expect(stayed?.x ?? 999).toBeLessThan(55);
+  });
+
+  it("keeps the ball when an orange-ish face is in the frame", () => {
+    const skin = hsvToRgb(20, 0.5, 0.74);
+    const skinRgb: [number, number, number] = [skin.r, skin.g, skin.b];
+    expect(sampleIsSkin({ h: 20, s: 0.5, v: 0.74 })).toBe(true);
+    expect(sampleIsSkin(ORANGE_BALL)).toBe(false);
+    const data = blank(160, 140, [36, 48, 56]);
+    disc(data, 160, 80, 28, 18, skinRgb);
+    disc(data, 160, 80, 100, 12, [orange.r, orange.g, orange.b]);
+    const hit = new ColorTracker().find(data, 160, 140, params());
+    expect(hit).not.toBeNull();
+    expect(hit?.y ?? 0).toBeGreaterThan(70);
+    const drifted = new ColorTracker().find(
+      data,
+      160,
+      140,
+      params({ target: { h: 20, s: 0.5, v: 0.74 } }),
+    );
+    expect(drifted === null || drifted.y > 70).toBe(true);
+  });
+
+  it("returns nothing when the only orange region is a wall", () => {
+    const data = blank(80, 60, [orange.r, orange.g, orange.b]);
+    const hit = new ColorTracker().find(data, 80, 60, params());
+    expect(hit).toBeNull();
+  });
+
+  it("samples a tap on the ball and rejects a gray wall", () => {
+    const data = blank(80, 60, [210, 206, 200]);
+    disc(data, 80, 40, 30, 12, [orange.r, orange.g, orange.b]);
+    const sampled = sampleColor(data, 80, 60, 40, 30, 5);
+    expect(sampled).not.toBeNull();
+    expect(sampled?.h).toBeGreaterThan(10);
+    expect(sampled?.h).toBeLessThan(35);
+    expect(sampleColor(data, 80, 60, 8, 8, 4)).toBeNull();
+    expect(matchesRgb(210, 206, 200, ORANGE_BALL, toleranceFromLevel(1))).toBe(false);
+  });
+});

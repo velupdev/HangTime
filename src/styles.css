@@ -12,6 +12,13 @@
   --color-primary: #c8f542;
   --color-primary-fg: #0c1210;
   --color-border: #2a3830;
+  --color-court: #110e0c;
+  --color-paper: #fff6ea;
+  --color-ink: #1c1410;
+  --color-hoop: #ff6a1a;
+  --color-sun: #ffc53d;
+  --color-mint: #ff6a1a;
+  --color-coral: #ff4d3a;
   --radius-lg: 1.25rem;
   --radius-md: 0.875rem;
   --shadow-border: 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -50,4 +57,46 @@
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+}
+
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(16px);
+  }
+}
+
+.ball-bob {
+  animation: bob 0.85s ease-in-out infinite;
+}
+
+@keyframes target-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.target-pop {
+  animation: target-pop 0.28s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ball-bob,
+  .target-pop {
+    animation: none;
+  }
+}
+
+.dribble-lab {
+  background: #110e0c;
+  color: #fff6ea;
 }

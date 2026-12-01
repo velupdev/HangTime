@@ -52,10 +52,10 @@ function AdminPage() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Link
-            to="/"
+            to="/jump"
             className="inline-flex h-11 min-h-11 items-center rounded-md px-3 text-sm font-semibold text-muted hover:text-fg"
           >
-            Measure
+            Jump Lab
           </Link>
           <Link
             to="/plus"
