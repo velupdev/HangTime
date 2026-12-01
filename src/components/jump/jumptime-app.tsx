@@ -15,10 +15,10 @@ import { AdSlot } from "@/components/ads/ad-slot";
 import { Button } from "@/components/ui/button";
 import { computeJump, formatHeight } from "@/lib/jump-math";
 import { UserButton } from "@/lib/auth/gates";
-import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { prepareVideoFile } from "@/lib/prepare-video";
 import { loadPlusOffer } from "@/lib/plus/offer-cache";
-import { addJump, getPlusOffer, getPlusStatus, listPlayers, type PlayerRow } from "@/lib/plus/server";
+import { usePlusMembership } from "@/lib/plus/use-plus-membership";
+import { addJump, getPlusOffer, listPlayers, type PlayerRow } from "@/lib/plus/server";
 import { type VideoMeta } from "@/lib/video-meta";
 import { trackUsage } from "@/lib/usage";
 import { cn } from "@/lib/utils";
@@ -56,9 +56,8 @@ export function HangTimeApp() {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const { user, isPending: authPending } = useCurrentUserState();
-  const [isPlus, setIsPlus] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const { user, ready: authReady, isPlus, isAdmin } = usePlusMembership();
+  const authPending = !authReady;
   const [spotsLeft, setSpotsLeft] = useState<number | null>(null);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [savePlayerId, setSavePlayerId] = useState<number | null>(null);
@@ -94,28 +93,24 @@ export function HangTimeApp() {
   }, []);
 
   useEffect(() => {
-    if (authPending || !user) {
-      setIsPlus(false);
-      setIsAdmin(false);
+    if (!authReady || !isPlus) {
       setPlayers([]);
       return;
     }
-    void getPlusStatus()
-      .then((s) => {
-        setIsPlus(s.plus);
-        setIsAdmin(s.admin);
-        if (s.plus) {
-          return listPlayers({ data: null }).then((rows) => {
-            setPlayers(rows);
-            setSavePlayerId((id) => id ?? rows[0]?.id ?? null);
-          });
-        }
+    let cancelled = false;
+    void listPlayers({ data: null })
+      .then((rows) => {
+        if (cancelled) return;
+        setPlayers(rows);
+        setSavePlayerId((id) => id ?? rows[0]?.id ?? null);
       })
       .catch(() => {
-        setIsPlus(false);
-        setIsAdmin(false);
+        if (!cancelled) setPlayers([]);
       });
-  }, [authPending, user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, isPlus]);
 
   const seekFrame = useCallback(
     (next: number) => {

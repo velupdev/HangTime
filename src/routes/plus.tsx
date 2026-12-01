@@ -1,37 +1,15 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
 import { CoachPortal } from "@/components/plus/coach-portal";
 import { PlusPaywall } from "@/components/plus/paywall";
 import { RedirectToSignIn, SignInGate, UserButton } from "@/lib/auth/gates";
-import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { getPlusStatus } from "@/lib/plus/server";
+import { usePlusMembership } from "@/lib/plus/use-plus-membership";
 
 export const Route = createFileRoute("/plus")({ component: PlusPage });
 
 function PlusPage() {
-  const { user, isPending } = useCurrentUserState();
-  const [plus, setPlus] = useState<boolean | null>(null);
-  const [admin, setAdmin] = useState(false);
+  const { user, ready, isPlus, isAdmin, failed, markMember } = usePlusMembership();
 
-  const refresh = useCallback(() => {
-    void getPlusStatus()
-      .then((s) => {
-        setPlus(s.plus);
-        setAdmin(s.admin);
-      })
-      .catch(() => setPlus(false));
-  }, []);
-
-  useEffect(() => {
-    if (isPending) return;
-    if (!user) {
-      setPlus(false);
-      return;
-    }
-    refresh();
-  }, [isPending, user, refresh]);
-
-  if (isPending) {
+  if (!ready) {
     return (
       <div className="mx-auto max-w-5xl px-4 py-10">
         <div className="h-11 w-48 animate-pulse rounded-md bg-surface" />
@@ -69,7 +47,7 @@ function PlusPage() {
           >
             Home
           </Link>
-          {admin ? (
+          {isAdmin ? (
             <Link
               to="/admin"
               className="inline-flex h-11 min-h-11 items-center rounded-md px-3 text-sm font-semibold text-muted hover:text-fg"
@@ -82,12 +60,12 @@ function PlusPage() {
       </header>
 
       <SignInGate fallback={<RedirectToSignIn />}>
-        {plus === null ? (
-          <div className="h-40 animate-pulse rounded-lg bg-surface" />
-        ) : plus ? (
+        {failed ? (
+          <p className="text-sm text-muted">Couldn't confirm HangTime Plus. Refresh and try again.</p>
+        ) : isPlus ? (
           <CoachPortal />
         ) : (
-          <PlusPaywall onUnlocked={() => setPlus(true)} />
+          <PlusPaywall onUnlocked={markMember} />
         )}
       </SignInGate>
     </div>
