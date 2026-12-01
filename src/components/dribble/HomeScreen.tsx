@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { Camera, CircleHelp } from "lucide-react";
 import { Button } from "@/components/dribble/ui/button";
+import { UserButton } from "@/lib/auth/gates";
 import { drillLabel, type DribbleSessionRow } from "@/lib/dribble/history-model";
 import { formatSplit } from "@/lib/dribble/drills";
 import type { BestRecord } from "@/lib/dribble/storage";
@@ -59,15 +60,38 @@ function HomeScreen({
   return (
     <div className="absolute inset-0 overflow-y-auto bg-court" data-testid="dribble-home">
       <div className="mx-auto flex min-h-full w-full max-w-lg flex-col px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm font-semibold tracking-[0.22em] text-hoop uppercase">Dribble Lab</p>
+        <nav className="flex flex-wrap items-center gap-2">
           <Link
             to="/"
-            className="text-sm font-semibold text-[#fff4ea]/70 underline-offset-4 hover:text-[#fff4ea] hover:underline"
+            className="inline-flex h-11 min-h-11 items-center rounded-md px-3 text-sm font-semibold text-[#fff4ea]/70 hover:text-[#fff4ea]"
           >
-            HangTime
+            Home
           </Link>
-        </div>
+          <Link
+            to="/jump"
+            className="inline-flex h-11 min-h-11 items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-fg"
+          >
+            Jump Lab
+          </Link>
+          {plus ? (
+            <Link
+              to="/plus"
+              className="inline-flex h-11 min-h-11 items-center rounded-md px-3 text-sm font-semibold text-[#fff4ea]/80 hover:text-[#fff4ea]"
+            >
+              Roster
+            </Link>
+          ) : null}
+          {signedIn ? (
+            <UserButton />
+          ) : (
+            <Link
+              to="/login"
+              className="inline-flex h-11 min-h-11 items-center rounded-md px-3 text-sm font-semibold text-[#fff4ea]/70 hover:text-[#fff4ea]"
+            >
+              Sign in
+            </Link>
+          )}
+        </nav>
         <h1 className="mt-1 font-display text-5xl leading-none font-extrabold tracking-wide text-paper">
           Count the ball
         </h1>

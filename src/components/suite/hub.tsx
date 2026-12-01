@@ -39,7 +39,7 @@ export function SuiteHub() {
       </header>
 
       <p className="max-w-xl text-base text-muted">
-        Two ways to train. Measure a vertical, or count dribbles with the front camera. The video
+        Two ways to train. Each lab has a free version and a full HangTime Plus version. The video
         stays on your phone.
       </p>
 
@@ -59,11 +59,9 @@ export function SuiteHub() {
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#07090c] from-8% via-[#07090c]/95 via-[58%] to-transparent" />
           <div className="relative max-w-[12.5rem] sm:max-w-[15rem]">
             <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">Jump Lab</p>
-            <h2 className="font-display mt-2 text-4xl font-extrabold tracking-wide text-fg">
-              Measure your vertical
-            </h2>
+            <h2 className="font-display mt-2 text-4xl font-extrabold tracking-wide text-fg">Get Up</h2>
             <p className="mt-3 text-sm leading-relaxed text-[#d5e4d4]">
-              Film a jump, mark takeoff and landing, and get a height. Free, no account.
+              Measure your vertical by filming a jump and marking takeoff and landing.
             </p>
           </div>
           <p className="relative mt-8 text-sm font-semibold text-primary">Open Jump Lab</p>
@@ -87,11 +85,10 @@ export function SuiteHub() {
               Dribble Lab
             </p>
             <h2 className="font-display mt-2 text-4xl font-extrabold tracking-wide text-[#fff4ea]">
-              Track the ball
+              Lock In
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-[#f0d2c0]">
-              Front camera counts bounces. The 30-second challenge is free. Target drills and saved
-              player history come with Plus.
+              Track the ball with your front camera to count bounces and run target drills.
             </p>
           </div>
           <p className="relative mt-8 text-sm font-semibold text-[#ff6a1a]">Open Dribble Lab</p>
