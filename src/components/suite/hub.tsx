@@ -79,9 +79,9 @@ export function SuiteHub() {
             alt=""
             width={1280}
             height={720}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[92%_70%] sm:object-[78%_center]"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right"
           />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#100c0a] from-8% via-[#100c0a]/95 via-[58%] to-transparent" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#100c0a] via-[#100c0a]/80 via-[26%] to-transparent" />
           <div className="relative max-w-[12.5rem] sm:max-w-[15rem]">
             <p className="text-xs font-semibold tracking-[0.2em] text-[#ff6a1a] uppercase">
               Dribble Lab
