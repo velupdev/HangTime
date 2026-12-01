@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { Camera, CircleHelp, Play } from "lucide-react";
+import { Camera, CircleHelp } from "lucide-react";
 import { Button } from "@/components/dribble/ui/button";
 import { drillLabel, type DribbleSessionRow } from "@/lib/dribble/history-model";
 import { formatSplit } from "@/lib/dribble/drills";
@@ -22,6 +22,7 @@ function formatWhen(iso: string): string {
 
 function HomeScreen({
   plus,
+  signedIn,
   best,
   error,
   playerName,
@@ -31,10 +32,10 @@ function HomeScreen({
   onSelectPlayer,
   onAddPlayer,
   onCamera,
-  onDemo,
   onHelp,
 }: {
   plus: boolean;
+  signedIn: boolean;
   best: BestRecord | null;
   error: string | null;
   playerName: string | null;
@@ -44,7 +45,6 @@ function HomeScreen({
   onSelectPlayer: (id: number) => void;
   onAddPlayer: (name: string) => Promise<void>;
   onCamera: () => void;
-  onDemo: () => void;
   onHelp: () => void;
 }) {
   const [adding, setAdding] = useState("");
@@ -132,19 +132,6 @@ function HomeScreen({
               </li>
             ))}
           </ol>
-          <p
-            className="mt-4 rounded-2xl bg-white/10 px-3 py-3 text-sm font-semibold"
-            id="best-score"
-            data-testid="dribble-best"
-          >
-            {plus
-              ? best
-                ? `Best 30-second challenge: ${best.score}${when ? ` · ${when}` : ""}`
-                : `No 30-second challenge saved for ${playerName ?? "this player"} yet.`
-              : best
-                ? `Best on this phone: ${best.score}${when ? ` · ${when}` : ""}`
-                : "No 30-second best on this phone yet."}
-          </p>
           {recent.length > 0 ? (
             <ul className="mt-3 space-y-1 text-sm text-[#fff4ea]/80" data-testid="dribble-recent">
               {recent.slice(0, 4).map((row) => (
@@ -164,21 +151,43 @@ function HomeScreen({
               <Camera aria-hidden />
               Turn on the camera
             </Button>
-            <Button
-              size="lg"
-              variant="sun"
-              className="w-full"
-              onClick={onDemo}
-              data-testid="dribble-demo"
-            >
-              <Play aria-hidden />
-              Watch a practice bounce
-            </Button>
             <Button size="sm" variant="ghost" className="w-full bg-white/10" onClick={onHelp}>
               <CircleHelp aria-hidden />
               How to set the phone
             </Button>
           </div>
+          {!plus ? (
+            <div className="mt-4 rounded-2xl bg-white/10 px-3 py-3" data-testid="dribble-plus-info">
+              <p className="text-xs font-semibold tracking-[0.16em] text-hoop uppercase">
+                HangTime Plus
+              </p>
+              <p className="mt-1 text-sm leading-snug">
+                Target drills with split times, saved to a player: Right-hand pound, Left-hand
+                pound, and Crossover.
+              </p>
+              <div className="mt-3 flex flex-col gap-2">
+                {signedIn ? null : (
+                  <a
+                    href="/login?callbackURL=/dribble"
+                    className="inline-flex h-11 items-center justify-center rounded-2xl bg-hoop text-sm font-semibold text-ink"
+                  >
+                    Sign in
+                  </a>
+                )}
+                <Link
+                  to="/plus"
+                  className="inline-flex h-11 items-center justify-center rounded-2xl bg-white/10 text-sm font-semibold"
+                >
+                  Get HangTime Plus
+                </Link>
+              </div>
+            </div>
+          ) : best ? (
+            <p className="mt-4 rounded-2xl bg-white/10 px-3 py-3 text-sm font-semibold">
+              Best 30-second challenge: {best.score}
+              {when ? ` · ${when}` : ""}
+            </p>
+          ) : null}
           <p className="mt-4 text-center text-xs font-medium text-[#fff4ea]/60">
             An orange ball works right away. Tap any bright ball to teach a new color.
           </p>

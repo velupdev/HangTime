@@ -845,6 +845,7 @@ export default function DribbleLab({
           best={best}
           error={cameraError}
           plus={plus}
+          signedIn={signedIn}
           playerName={playerName}
           players={players}
           playerId={playerId}
@@ -852,7 +853,6 @@ export default function DribbleLab({
           onSelectPlayer={onSelectPlayer}
           onAddPlayer={onAddPlayer}
           onCamera={() => void startCamera("user")}
-          onDemo={startDemo}
           onHelp={() => setHelpOpen(true)}
         />
       ) : (
