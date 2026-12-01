@@ -49,6 +49,7 @@ export type DrillChrome = {
   onFloorHeight: (value: number) => void;
   onHipHeight: (value: number) => void;
   onBoxSize: (value: number) => void;
+  onResetBoxes: () => void;
   onBegin: () => void;
   onCancelPlacement: () => void;
   locked: boolean;
@@ -213,7 +214,17 @@ function PlacementDock({ drill }: { drill: DrillChrome }) {
       className="pointer-events-auto rounded-2xl bg-ink/75 px-3 py-2 text-paper shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm"
       data-testid="dribble-placement"
     >
-      <p className="text-xs font-semibold text-paper/80">Watch the boxes move, then start.</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-paper/80">Watch the boxes move, then start.</p>
+        <button
+          type="button"
+          className="text-xs font-semibold text-paper/70 underline-offset-2 hover:underline"
+          onClick={drill.onResetBoxes}
+          data-testid="dribble-reset-boxes"
+        >
+          Reset boxes
+        </button>
+      </div>
       <div className="mt-1 grid grid-cols-2 gap-x-3">
         <RangeControl
           label="Floor height"

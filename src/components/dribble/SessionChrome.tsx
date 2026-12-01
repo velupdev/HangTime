@@ -437,6 +437,9 @@ function SessionChrome({
                 <CircleHelp aria-hidden />
                 Help
               </DockButton>
+              <DockButton onClick={drill.onResetBoxes} data-testid="dribble-reset-boxes-menu">
+                Reset boxes
+              </DockButton>
             </div>
           ) : null}
           </>

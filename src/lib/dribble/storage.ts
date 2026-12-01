@@ -1,3 +1,5 @@
+import { BOX_SCALE, DEFAULT_ZONES, FLOOR_CANVAS, HIP_CANVAS } from "./drills.ts";
+
 export type BestRecord = { score: number; at: string };
 
 export type Tuning = {
@@ -9,6 +11,83 @@ export type Tuning = {
 const BEST_KEY = "dribble-lab.best.v1";
 const TUNE_KEY = "dribble-lab.tune.v1";
 const DRILL_KEY = "dribble-lab.drills.v1";
+const BOX_KEY = "dribble-lab.boxes.v1";
+
+export type BoxSettings = { floorY: number; hipY: number; scale: number };
+
+type KeyValueStore = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+};
+
+export function defaultBoxSettings(): BoxSettings {
+  return {
+    floorY: DEFAULT_ZONES.floorY,
+    hipY: DEFAULT_ZONES.hipY,
+    scale: DEFAULT_ZONES.scale ?? 1,
+  };
+}
+
+export function clampBoxSettings(input: Partial<BoxSettings> | null | undefined): BoxSettings {
+  const fallback = defaultBoxSettings();
+  const floor = bounds(FLOOR_CANVAS);
+  const hip = bounds(HIP_CANVAS);
+  return {
+    floorY: numberIn(input?.floorY, floor.min, floor.max, fallback.floorY),
+    hipY: numberIn(input?.hipY, hip.min, hip.max, fallback.hipY),
+    scale: numberIn(input?.scale, BOX_SCALE.small, BOX_SCALE.large, fallback.scale),
+  };
+}
+
+export function loadBoxSettings(store?: KeyValueStore): BoxSettings {
+  const box = activeStore(store);
+  if (!box) return defaultBoxSettings();
+  try {
+    const raw = box.getItem(BOX_KEY);
+    if (!raw) return defaultBoxSettings();
+    const parsed = JSON.parse(raw) as Partial<BoxSettings>;
+    return clampBoxSettings(parsed);
+  } catch {
+    return defaultBoxSettings();
+  }
+}
+
+export function saveBoxSettings(settings: Partial<BoxSettings>, store?: KeyValueStore): BoxSettings {
+  const next = clampBoxSettings(settings);
+  const box = activeStore(store);
+  try {
+    box?.setItem(BOX_KEY, JSON.stringify(next));
+  } catch {
+    // Private mode can throw. The session still uses the values in memory.
+  }
+  return next;
+}
+
+export function resetBoxSettings(store?: KeyValueStore): BoxSettings {
+  return saveBoxSettings(defaultBoxSettings(), store);
+}
+
+/** The counter Reset clears the score. The saved box calibration stays. */
+export function resetCountKeepingBoxes<T>(session: { count: number; boxes: T }): {
+  count: number;
+  boxes: T;
+} {
+  return { count: 0, boxes: session.boxes };
+}
+
+function bounds(range: { low: number; high: number }): { min: number; max: number } {
+  return { min: Math.min(range.low, range.high), max: Math.max(range.low, range.high) };
+}
+
+function activeStore(store?: KeyValueStore): KeyValueStore | null {
+  if (store) return store;
+  try {
+    if (typeof localStorage === "undefined") return null;
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
 
 export const DEFAULT_TUNING: Tuning = {
   tolerance: 0.45,
