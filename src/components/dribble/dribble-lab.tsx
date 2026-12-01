@@ -8,7 +8,6 @@ import { ARM_MS, CHALLENGE_MS, armLabel, challengeSecondsLeft } from "@/lib/drib
 import { openCamera, stopStream, type Facing } from "@/lib/dribble/camera";
 import { cssColor, ORANGE_BALL, sampleIsSkin, type ColorTarget } from "@/lib/dribble/color";
 import {
-  DEFAULT_ZONES,
   DRILL_INFO,
   DrillRound,
   FLOOR_CANVAS,
@@ -38,8 +37,12 @@ import { saveDribbleSession } from "@/lib/dribble/server";
 import {
   isBetterScore,
   loadBest,
+  loadBoxSettings,
   loadTuning,
+  resetBoxSettings,
+  resetCountKeepingBoxes,
   saveBest,
+  saveBoxSettings,
   saveTuning,
   type BestRecord,
   type DrillRecord,
@@ -120,7 +123,7 @@ export default function DribbleLab({
   const [helpOpen, setHelpOpen] = useState(false);
   const [drillOpen, setDrillOpen] = useState(false);
   const [swapSides, setSwapSides] = useState(false);
-  const [zones, setZones] = useState<ZoneLayout>(DEFAULT_ZONES);
+  const [zones, setZones] = useState<ZoneLayout>(loadBoxSettings);
   const [drillBests, setDrillBests] = useState(() => drillRecordBests(history.bests));
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [drillView, setDrillView] = useState<{
@@ -202,7 +205,7 @@ export default function DribbleLab({
   const roundKindRef = useRef<"challenge" | "drill">("challenge");
   const [roundKind, setRoundKindState] = useState<"challenge" | "drill">("challenge");
   const swapRef = useRef(false);
-  const zonesRef = useRef<ZoneLayout>(DEFAULT_ZONES);
+  const zonesRef = useRef<ZoneLayout>(zones);
   const drillBestsRef = useRef<Partial<Record<DrillId, DrillRecord>>>({});
   const playerIdRef = useRef<number | null>(playerId);
   const plusRef = useRef(plus);
@@ -821,6 +824,10 @@ export default function DribbleLab({
   }, [tune]);
 
   useEffect(() => {
+    saveBoxSettings(zones);
+  }, [zones]);
+
+  useEffect(() => {
     playerIdRef.current = playerId;
     plusRef.current = plus;
     onSavedRef.current = onSaved;
@@ -984,6 +991,11 @@ export default function DribbleLab({
           onPrimary={onPrimary}
           onChallenge={startChallenge}
           onReset={() => {
+            const kept = resetCountKeepingBoxes({
+              count: countRef.current,
+              boxes: zonesRef.current,
+            });
+            zonesRef.current = kept.boxes;
             if (
               phaseRef.current === "placing" ||
               phaseRef.current === "drill" ||
@@ -1145,6 +1157,11 @@ export default function DribbleLab({
                 zonesRef.current = next;
                 return next;
               });
+            },
+            onResetBoxes: () => {
+              const next = resetBoxSettings();
+              zonesRef.current = next;
+              setZones(next);
             },
             onBegin: commitPlacement,
             onCancelPlacement: stopDrillEarly,
