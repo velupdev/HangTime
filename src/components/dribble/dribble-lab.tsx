@@ -8,6 +8,13 @@ import { ARM_MS, CHALLENGE_MS, armLabel, challengeSecondsLeft } from "@/lib/drib
 import { openCamera, stopStream, type Facing } from "@/lib/dribble/camera";
 import { cssColor, ORANGE_BALL, sampleIsSkin, type ColorTarget } from "@/lib/dribble/color";
 import {
+  RETAP_PROMPT,
+  acceptColorSample,
+  retapBallColor,
+  resetToOrange,
+  tapSamplesColor,
+} from "@/lib/dribble/color-pick";
+import {
   DRILL_INFO,
   DrillRound,
   FLOOR_CANVAS,
@@ -649,7 +656,8 @@ export default function DribbleLab({
   }
 
   function onStagePointer(event: ReactPointerEvent<HTMLDivElement>) {
-    if (screenRef.current !== "session" || !armTapRef.current) return;
+    if (screenRef.current !== "session") return;
+    if (!tapSamplesColor({ armTap: armTapRef.current, phase: phaseRef.current })) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
@@ -663,10 +671,14 @@ export default function DribbleLab({
       note("That looks like skin, tap the ball.");
       return;
     }
-    setTarget(sample.color);
-    setCalibrated(true);
-    setArmTap(false);
-    armTapRef.current = false;
+    const picked = acceptColorSample(
+      { target, calibrated, armTap: true, sheetOpen: colorOpen },
+      sample.color,
+    );
+    setTarget(picked.target);
+    setCalibrated(picked.calibrated);
+    setArmTap(picked.armTap);
+    armTapRef.current = picked.armTap;
     note("That's the ball's color");
     sessionRef.current?.lockAt(sample.x, sample.y);
   }
@@ -1047,12 +1059,32 @@ export default function DribbleLab({
           }}
           onAmplitude={(value) => setTune((current) => ({ ...current, amplitude: value }))}
           onCooldown={(value) => setTune((current) => ({ ...current, cooldown: value }))}
-          onUseOrange={() => {
-            setTarget(ORANGE_BALL);
-            setCalibrated(false);
-            setArmTap(true);
-            armTapRef.current = true;
+          onRetapColor={() => {
+            const next = retapBallColor({
+              target,
+              calibrated,
+              armTap,
+              sheetOpen: colorOpen,
+            });
+            setArmTap(next.armTap);
+            armTapRef.current = next.armTap;
+            setColorOpen(next.sheetOpen);
             sessionRef.current?.resetLock();
+            note(RETAP_PROMPT);
+          }}
+          onResetOrange={() => {
+            const next = resetToOrange({
+              target,
+              calibrated,
+              armTap,
+              sheetOpen: colorOpen,
+            });
+            setTarget(next.target);
+            setCalibrated(next.calibrated);
+            setArmTap(next.armTap);
+            armTapRef.current = next.armTap;
+            sessionRef.current?.resetLock();
+            note("Back to the usual orange ball");
           }}
           onCloseColor={() => {
             setColorOpen(false);

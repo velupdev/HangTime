@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { Slider } from "@/components/dribble/ui/slider";
 import { bounceWord, resultDetail, resultTitle } from "@/lib/dribble/challenge";
 import { cssColor, type ColorTarget } from "@/lib/dribble/color";
+import { colorSourceLabel } from "@/lib/dribble/color-pick";
 import type { CameraState, SessionMode, SessionPhase } from "@/lib/dribble/status";
 import { statusLine } from "@/lib/dribble/status";
 import type { HudSnapshot } from "@/lib/dribble/visionSession";
@@ -81,7 +82,8 @@ function SessionChrome({
   onTolerance,
   onAmplitude,
   onCooldown,
-  onUseOrange,
+  onRetapColor,
+  onResetOrange,
   onCloseColor,
   onRetryCamera,
   onStartDemo,
@@ -133,7 +135,8 @@ function SessionChrome({
   onTolerance: (value: number) => void;
   onAmplitude: (value: number) => void;
   onCooldown: (value: number) => void;
-  onUseOrange: () => void;
+  onRetapColor: () => void;
+  onResetOrange: () => void;
   onCloseColor: () => void;
   onRetryCamera: () => void;
   onStartDemo: () => void;
@@ -317,19 +320,23 @@ function SessionChrome({
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/55 to-transparent" />
         <div className="relative flex flex-col gap-2">
           {colorOpen ? (
-            <section className="pointer-events-auto max-h-[min(11.5rem,34dvh)] overflow-y-auto rounded-2xl bg-ink/92 p-3 text-paper">
-              <p className="text-sm font-semibold">Tap the ball in the picture.</p>
-              <div className="mt-2 flex items-center gap-3">
+            <section
+              className="pointer-events-auto max-h-[min(26rem,70dvh)] overflow-y-auto rounded-2xl bg-ink/92 p-3 text-paper"
+              data-testid="dribble-color-sheet"
+            >
+              <div className="flex items-center gap-3">
                 <span
-                  className="size-8 shrink-0 rounded-full border-2 border-paper"
+                  className="size-11 shrink-0 rounded-full border-2 border-paper"
                   style={{ background: cssColor(target) }}
+                  data-testid="dribble-color-swatch"
                   aria-hidden
                 />
-                <span className="text-xs font-medium text-paper/75">
-                  {calibrated ? "Saved from your tap" : "Typical orange, until you tap"}
-                </span>
+                <div>
+                  <p className="text-sm font-semibold">{colorSourceLabel(calibrated)}</p>
+                  <p className="text-xs font-medium text-paper/70">The color being tracked now.</p>
+                </div>
               </div>
-              <label className="mt-2 block text-sm font-semibold">
+              <label className="mt-3 block text-sm font-semibold">
                 <span className="flex justify-between">
                   <span>Color match</span>
                   <span className="text-mint tabular-nums">{Math.round(tolerance * 100)}</span>
@@ -343,11 +350,20 @@ function SessionChrome({
                   onValueChange={(next) => onTolerance(next[0] ?? tolerance)}
                 />
               </label>
-              <div className="mt-1 grid grid-cols-2 gap-2">
-                <Button size="sm" variant="ghost" className="bg-white/10" onClick={onUseOrange}>
-                  Typical orange
+              <div className="mt-2 flex flex-col gap-2">
+                <Button size="sm" className="w-full" onClick={onRetapColor} data-testid="dribble-retap-color">
+                  Retap ball color
                 </Button>
-                <Button size="sm" variant="paper" onClick={onCloseColor}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="w-full bg-white/10"
+                  onClick={onResetOrange}
+                  data-testid="dribble-reset-orange"
+                >
+                  Reset to orange
+                </Button>
+                <Button size="sm" variant="paper" className="w-full" onClick={onCloseColor}>
                   Done
                 </Button>
               </div>
