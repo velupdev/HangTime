@@ -126,13 +126,24 @@ function colorDistance(sample: ColorTarget, hue: number, sat: number): number {
   return hueDistance(sample.h, hue) / 50 + Math.abs(sample.s - sat) * 1.6;
 }
 
-export function matchesHsv(hsv: Hsv, target: ColorTarget, tol: ColorTolerance): boolean {
-  if (hsv.s < 0.38) return false;
-  if (hsv.v < 0.16) return false;
+/**
+ * `relax` lowers the saturation and brightness floors for motion blur and
+ * floor shadow. Hue stays put, so a red shoe does not become a match.
+ */
+export function matchesHsv(
+  hsv: Hsv,
+  target: ColorTarget,
+  tol: ColorTolerance,
+  relax = false,
+): boolean {
+  if (hsv.s < (relax ? 0.26 : 0.38)) return false;
+  if (hsv.v < (relax ? 0.08 : 0.16)) return false;
   if (hueDistance(hsv.h, target.h) > tol.hue) return false;
-  if (hsv.s < target.s - tol.sat) return false;
-  if (hsv.s > target.s + tol.sat + 0.25) return false;
-  if (hsv.v < target.v - tol.val) return false;
+  const sat = relax ? tol.sat + 0.1 : tol.sat;
+  const val = relax ? tol.val + 0.12 : tol.val;
+  if (hsv.s < target.s - sat) return false;
+  if (hsv.s > target.s + sat + 0.25) return false;
+  if (hsv.v < target.v - val) return false;
   // A real ball sample must not keep matching a face, even an orange one.
   if (!sampleIsSkin(target) && isSkinPixel(hsv) && hsv.s < target.s - 0.06) return false;
   return true;
@@ -144,8 +155,9 @@ export function matchesRgb(
   b: number,
   target: ColorTarget,
   tol: ColorTolerance,
+  relax = false,
 ): boolean {
-  return matchesHsv(rgbToHsv(r, g, b), target, tol);
+  return matchesHsv(rgbToHsv(r, g, b), target, tol, relax);
 }
 
 /**
@@ -163,11 +175,9 @@ export function sampleColor(
   const cx = Math.round(x);
   const cy = Math.round(y);
   const r2 = radius * radius;
-  let sumSin = 0;
-  let sumCos = 0;
-  let sumS = 0;
-  let sumV = 0;
-  let n = 0;
+  const hues: number[] = [];
+  const sats: number[] = [];
+  const vals: number[] = [];
   const y0 = Math.max(0, cy - radius);
   const y1 = Math.min(height - 1, cy + radius);
   const x0 = Math.max(0, cx - radius);
@@ -180,19 +190,36 @@ export function sampleColor(
       const o = (py * width + px) * 4;
       const hsv = rgbToHsv(data[o] ?? 0, data[o + 1] ?? 0, data[o + 2] ?? 0);
       if (hsv.v < 0.15) continue;
-      const rad = (hsv.h * Math.PI) / 180;
-      sumSin += Math.sin(rad);
-      sumCos += Math.cos(rad);
-      sumS += hsv.s;
-      sumV += hsv.v;
-      n += 1;
+      // Overhead lights blow out a few pixels. Leave those out of the sample.
+      if (hsv.v >= 0.97 || (hsv.v >= 0.93 && hsv.s < 0.28)) continue;
+      hues.push(hsv.h);
+      sats.push(hsv.s);
+      vals.push(hsv.v);
     }
   }
-  if (n < 6) return null;
-  const s = sumS / n;
-  const v = sumV / n;
+  if (hues.length < 6) return null;
+  const s = median(sats);
+  const v = median(vals);
   if (s < 0.22) return null;
+  return { h: circularMean(hues), s, v };
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid] ?? 0;
+  return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+function circularMean(hues: number[]): number {
+  let sumSin = 0;
+  let sumCos = 0;
+  for (const hue of hues) {
+    const rad = (hue * Math.PI) / 180;
+    sumSin += Math.sin(rad);
+    sumCos += Math.cos(rad);
+  }
   let h = (Math.atan2(sumSin, sumCos) * 180) / Math.PI;
   if (h < 0) h += 360;
-  return { h, s, v };
+  return h;
 }

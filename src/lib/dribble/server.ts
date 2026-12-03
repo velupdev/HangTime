@@ -30,6 +30,9 @@ export const saveDribbleSession = createServerFn({ method: "POST" })
       averageSplitMs?: number | null;
       fastestSplitMs?: number | null;
       durationMs: number;
+      heightTier?: string | null;
+      poundCount?: number | null;
+      holdMs?: number | null;
     }) => parseDribbleSession(input),
   )
   .middleware([authMiddleware])

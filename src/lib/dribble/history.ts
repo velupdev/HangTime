@@ -5,6 +5,8 @@ import {
   type DribbleHistory,
   type DribbleSessionInput,
   type DribbleSessionRow,
+  type HeightTier,
+  type PoundCount,
 } from "./history-model.ts";
 
 export type { DribbleHistory };
@@ -17,6 +19,9 @@ type SessionSqlRow = {
   average_split_ms: number | null;
   fastest_split_ms: number | null;
   duration_ms: number;
+  height_tier: string | null;
+  pound_count: number | null;
+  hold_ms: number | null;
   created_at: unknown;
 };
 
@@ -40,8 +45,21 @@ function mapRow(row: SessionSqlRow): DribbleSessionRow | null {
     averageSplitMs: row.average_split_ms == null ? null : Number(row.average_split_ms),
     fastestSplitMs: row.fastest_split_ms == null ? null : Number(row.fastest_split_ms),
     durationMs: Number(row.duration_ms),
+    heightTier: tierOf(row.height_tier),
+    poundCount: poundsOf(row.pound_count),
+    holdMs: row.hold_ms == null ? null : Number(row.hold_ms),
     createdAt: asIso(row.created_at),
   };
+}
+
+function tierOf(value: string | null): HeightTier | null {
+  if (value === "low" || value === "mid" || value === "high") return value;
+  return null;
+}
+
+function poundsOf(value: number | null): PoundCount | null {
+  if (value === 1 || value === 2 || value === 3) return value;
+  return null;
 }
 
 export async function hasPlus(sql: Sql, userId: string): Promise<boolean> {
@@ -69,7 +87,8 @@ async function playerVisible(sql: Sql, userId: string, playerId: number): Promis
 
 async function loadRows(sql: Sql, playerId: number): Promise<DribbleSessionRow[]> {
   const rows = await sql<SessionSqlRow>`
-    select id, player_id, drill, hits, average_split_ms, fastest_split_ms, duration_ms, created_at
+    select id, player_id, drill, hits, average_split_ms, fastest_split_ms, duration_ms,
+      height_tier, pound_count, hold_ms, created_at
     from dribble_sessions
     where player_id = ${playerId}
     order by created_at desc
@@ -106,7 +125,8 @@ export async function writeDribbleSession(
   }
   await sql`
     insert into dribble_sessions (
-      user_id, player_id, drill, hits, average_split_ms, fastest_split_ms, duration_ms
+      user_id, player_id, drill, hits, average_split_ms, fastest_split_ms, duration_ms,
+      height_tier, pound_count, hold_ms
     )
     values (
       ${userId},
@@ -115,7 +135,10 @@ export async function writeDribbleSession(
       ${input.hits},
       ${input.averageSplitMs},
       ${input.fastestSplitMs},
-      ${input.durationMs}
+      ${input.durationMs},
+      ${input.heightTier ?? null},
+      ${input.poundCount ?? null},
+      ${input.holdMs ?? null}
     )
   `;
   const sessions = await loadRows(sql, input.playerId);
