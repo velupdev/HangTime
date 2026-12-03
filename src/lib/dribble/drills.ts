@@ -313,6 +313,115 @@ export function circleHitsRect(cx: number, cy: number, radius: number, rect: Nor
   return dx * dx + dy * dy <= radius * radius;
 }
 
+function cross(ax: number, ay: number, bx: number, by: number): number {
+  return ax * by - ay * bx;
+}
+
+function segmentsCross(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  x3: number,
+  y3: number,
+  x4: number,
+  y4: number,
+): boolean {
+  const rx = x2 - x1;
+  const ry = y2 - y1;
+  const sx = x4 - x3;
+  const sy = y4 - y3;
+  const denom = cross(rx, ry, sx, sy);
+  const qpx = x3 - x1;
+  const qpy = y3 - y1;
+  if (Math.abs(denom) < 1e-9) return false;
+  const t = cross(qpx, qpy, sx, sy) / denom;
+  const u = cross(qpx, qpy, rx, ry) / denom;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+
+function pointToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const len2 = abx * abx + aby * aby;
+  const t = len2 === 0 ? 0 : clamp(((px - ax) * abx + (py - ay) * aby) / len2, 0, 1);
+  return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
+}
+
+/**
+ * The ball moved from one sample to the next. A hit counts if that swept
+ * circle passes through the box, even when no single frame center lands inside.
+ */
+export function sweptCircleHitsRect(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  radius: number,
+  rect: NormRect,
+): boolean {
+  if (circleHitsRect(x0, y0, radius, rect) || circleHitsRect(x1, y1, radius, rect)) return true;
+  const edges: Array<[number, number, number, number]> = [
+    [rect.x, rect.y, rect.x + rect.w, rect.y],
+    [rect.x + rect.w, rect.y, rect.x + rect.w, rect.y + rect.h],
+    [rect.x + rect.w, rect.y + rect.h, rect.x, rect.y + rect.h],
+    [rect.x, rect.y + rect.h, rect.x, rect.y],
+  ];
+  for (const [ax, ay, bx, by] of edges) {
+    if (segmentsCross(x0, y0, x1, y1, ax, ay, bx, by)) return true;
+    if (pointToSegment(ax, ay, x0, y0, x1, y1) <= radius) return true;
+    if (pointToSegment(bx, by, x0, y0, x1, y1) <= radius) return true;
+  }
+  return false;
+}
+
+export function ballHitsTarget(
+  from: { x: number; y: number } | null,
+  to: { x: number; y: number } | null,
+  radius: number,
+  rect: NormRect,
+): boolean {
+  if (!to) return false;
+  if (!from) return circleHitsRect(to.x, to.y, radius, rect);
+  return sweptCircleHitsRect(from.x, from.y, to.x, to.y, radius, rect);
+}
+
+/** How long a vanished ball can be before a later sighting is a new path, not a bounce flicker. */
+export const FLICKER_MS = 100;
+
+/**
+ * Bridges a 1–2 frame dropout at a floor bounce. The hold timer only sees a
+ * ball that is actually in frame. The hit test uses the segment from the last
+ * real position through the reappearance.
+ */
+export class BounceCoast {
+  private last: { x: number; y: number; r: number; t: number } | null = null;
+  private readonly flickerMs: number;
+
+  constructor(flickerMs = FLICKER_MS) {
+    this.flickerMs = flickerMs;
+  }
+
+  push(
+    ball: { x: number; y: number; r: number } | null,
+    now: number,
+  ): {
+    present: boolean;
+    from: { x: number; y: number } | null;
+    to: { x: number; y: number } | null;
+    radius: number;
+  } {
+    if (ball) {
+      const recent = this.last != null && now - this.last.t <= this.flickerMs;
+      const from = recent && this.last ? { x: this.last.x, y: this.last.y } : null;
+      this.last = { x: ball.x, y: ball.y, r: ball.r, t: now };
+      return { present: true, from, to: { x: ball.x, y: ball.y }, radius: ball.r };
+    }
+    if (this.last && now - this.last.t > this.flickerMs) this.last = null;
+    return { present: false, from: null, to: null, radius: 0 };
+  }
+}
+
 /**
  * Counts an overlap once. The ball has to leave the box before the next
  * overlap counts, so one touch cannot score twice.

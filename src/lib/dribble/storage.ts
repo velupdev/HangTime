@@ -90,7 +90,7 @@ function activeStore(store?: KeyValueStore): KeyValueStore | null {
 }
 
 export const DEFAULT_TUNING: Tuning = {
-  tolerance: 0.45,
+  tolerance: 0.62,
   amplitude: 14,
   cooldown: 220,
 };

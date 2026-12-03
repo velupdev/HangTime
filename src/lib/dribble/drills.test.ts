@@ -1,12 +1,15 @@
 import { describe, expect, it } from "./expect-shim.ts";
 import {
   BOX_SCALE,
+  BounceCoast,
   DrillRound,
   FLOOR_CANVAS,
   HIP_CANVAS,
+  ballHitsTarget,
   bounceMatchesStep,
   canvasYFromHeight,
   circleHitsRect,
+  sweptCircleHitsRect,
   drillPreviewSteps,
   heightFromCanvasY,
   HoldProgress,
@@ -306,5 +309,31 @@ describe("hit detection", () => {
     expect(circleHitsRect(0.25, 0.67, 0.02, rect)).toBe(true);
     expect(circleHitsRect(0.4, 0.75, 0.01, rect)).toBe(true);
     expect(circleHitsRect(0.5, 0.3, 0.02, rect)).toBe(false);
+  });
+
+  it("scores a fast pound that only crosses the box between frames", () => {
+    const box = { x: 100, y: 80, w: 24, h: 18 };
+    expect(circleHitsRect(40, 89, 4, box)).toBe(false);
+    expect(circleHitsRect(160, 89, 4, box)).toBe(false);
+    expect(sweptCircleHitsRect(40, 89, 160, 89, 4, box)).toBe(true);
+    expect(sweptCircleHitsRect(40, 40, 70, 40, 3, box)).toBe(false);
+    expect(ballHitsTarget(null, { x: 112, y: 88 }, 4, box)).toBe(true);
+    expect(ballHitsTarget({ x: 40, y: 89 }, { x: 160, y: 89 }, 4, box)).toBe(true);
+    expect(ballHitsTarget({ x: 40, y: 89 }, null, 4, box)).toBe(false);
+  });
+
+  it("keeps the pre-flicker position through a short bounce dropout", () => {
+    const coast = new BounceCoast();
+    coast.push({ x: 10, y: 90, r: 6 }, 0);
+    expect(coast.push(null, 40).present).toBe(false);
+    const back = coast.push({ x: 48, y: 88, r: 6 }, 90);
+    expect(back.present).toBe(true);
+    expect(back.from).toEqual({ x: 10, y: 90 });
+    expect(back.to).toEqual({ x: 48, y: 88 });
+    const later = new BounceCoast();
+    later.push({ x: 10, y: 90, r: 6 }, 0);
+    later.push(null, 180);
+    const fresh = later.push({ x: 80, y: 20, r: 6 }, 200);
+    expect(fresh.from).toBeNull();
   });
 });

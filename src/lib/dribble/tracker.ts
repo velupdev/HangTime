@@ -104,6 +104,8 @@ export type TrackParams = {
    * less saturated ball. Hue is not widened.
    */
   blur?: boolean;
+  /** Last real ball center. The gate includes this point and `prior`. */
+  anchor?: { x: number; y: number } | null;
 };
 
 /**
@@ -144,20 +146,23 @@ export class ColorTracker {
     const { match, dilated, labels } = this;
 
     this.updateMotion(data, width, height);
-    const blur = Boolean(params.blur && params.prior && params.gatePx > 0);
-    const gateX = params.prior?.x ?? 0;
-    const gateY = params.prior?.y ?? 0;
+    const blur = Boolean(params.blur && params.gatePx > 0 && (params.prior || params.anchor));
     const gate2 = params.gatePx * params.gatePx;
+    const nearGate = (x: number, y: number) => {
+      if (params.gatePx <= 0) return false;
+      const closeTo = (point: { x: number; y: number } | null | undefined) => {
+        if (!point) return false;
+        const dx = x - point.x;
+        const dy = y - point.y;
+        return dx * dx + dy * dy <= gate2;
+      };
+      return closeTo(params.prior) || closeTo(params.anchor);
+    };
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = y * width + x;
         const o = i * 4;
-        let relax = false;
-        if (blur) {
-          const dx = x - gateX;
-          const dy = y - gateY;
-          relax = dx * dx + dy * dy <= gate2;
-        }
+        const relax = blur && nearGate(x, y);
         match[i] = matchesRgb(
           data[o] ?? 0,
           data[o + 1] ?? 0,
@@ -290,24 +295,25 @@ export class ColorTracker {
       const bw = maxX - minX + 1;
       const bh = maxY - minY + 1;
       // A ball is round. A person, arm, or face is long.
-      if (bw > width * 0.42 || bh > height * 0.55) continue;
+      // Once locked, a hand or a vertical blur can squash that outline.
+      const locked = Boolean(params.gatePx > 0 && (params.prior || params.anchor));
+      if (bw > width * (locked ? 0.55 : 0.42) || bh > height * (locked ? 0.7 : 0.55)) continue;
       const aspect = bw / bh;
-      if (aspect < 0.62 || aspect > 1.6) continue;
+      if (locked) {
+        if (aspect < 0.38 || aspect > 2.6) continue;
+      } else if (aspect < 0.62 || aspect > 1.6) continue;
       const fill = area / (bw * bh);
-      if (fill < 0.46) continue;
+      if (fill < (locked ? 0.3 : 0.46)) continue;
       if (params.areaHint && params.areaHint > 0) {
-        if (area > params.areaHint * 2.4 || area < params.areaHint * 0.35) continue;
+        const floor = locked ? 0.18 : 0.35;
+        if (area > params.areaHint * 2.4 || area < params.areaHint * floor) continue;
       }
       const cx = (this.sumX[root] ?? 0) / area;
       const cy = (this.sumY[root] ?? 0) / area;
       if (head && cx >= head.minX && cx <= head.maxX && cy >= head.minY && cy <= head.maxY) {
         continue;
       }
-      if (params.prior && params.gatePx > 0) {
-        const dx = cx - params.prior.x;
-        const dy = cy - params.prior.y;
-        if (dx * dx + dy * dy > params.gatePx * params.gatePx) continue;
-      }
+      if (locked && !nearGate(cx, cy)) continue;
       // Prefer round blobs near the last ball, not the biggest warm patch.
       const roundness = fill * (1 - Math.min(1, Math.abs(aspect - 1)));
       let score = roundness * Math.sqrt(area);
