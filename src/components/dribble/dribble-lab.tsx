@@ -15,8 +15,10 @@ import {
   tapSamplesColor,
 } from "@/lib/dribble/color-pick";
 import {
+  BounceCoast,
   DrillRound,
   FLOOR_CANVAS,
+  ballHitsTarget,
   canvasYFromHeight,
   circleHitsRect,
   clampHipToFloor,
@@ -223,6 +225,7 @@ export default function DribbleLab({
   const swapRef = useRef(false);
   const zonesRef = useRef<ZoneLayout>(zones);
   const tuningRef = useRef<DrillTuning>({ pounds: 1, holdMs: 2000 });
+  const coastRef = useRef(new BounceCoast());
   const drillBestsRef = useRef<Partial<Record<DrillId, DrillRecord>>>({});
   const playerIdRef = useRef<number | null>(playerId);
   const plusRef = useRef(plus);
@@ -800,9 +803,12 @@ export default function DribbleLab({
       let scored = false;
       if (phaseNow === "drill") {
         const rect = { x: box.x * stageW, y: box.y * stageH, w: box.w * stageW, h: box.h * stageH };
-        const overlapping = ball ? circleHitsRect(ball.x, ball.y, ball.r, rect) : false;
+        const coast = coastRef.current.push(ball, now);
+        const swept = ballHitsTarget(coast.from, coast.to, coast.radius, rect);
+        const presentInside =
+          coast.present && ball ? circleHitsRect(ball.x, ball.y, ball.r, rect) : false;
         const holding = round.holding();
-        scored = holding ? round.updateHold(overlapping, now) : round.update(overlapping, now);
+        scored = holding ? round.updateHold(presentInside, now) : round.update(swept, now);
         if (scored) {
           step = round.step();
           box = placeBox(
@@ -933,6 +939,10 @@ export default function DribbleLab({
           onFrame: (nowFrame) => onFrameRef.current(nowFrame),
           onBall: (ball, stageW, stageH, nowFrame) =>
             onBallRef.current(ball, stageW, stageH, nowFrame),
+          onAdaptColor: (color) => {
+            setTarget(color);
+            setCalibrated(true);
+          },
         });
       }
       sessionRef.current.tick(now, readSourceRef.current());

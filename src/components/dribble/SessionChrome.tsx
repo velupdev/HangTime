@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type RefObject } from "react";
+import { useEffect, useState, type ComponentProps, type RefObject } from "react";
 import {
   Camera,
   CircleHelp,
@@ -150,6 +150,7 @@ function SessionChrome({
   savedOn?: "player" | "phone";
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [adjustOpen, setAdjustOpen] = useState(true);
   const running = phase === "free" || phase === "challenge" || phase === "drill";
   const status = statusLine({
     mode,
@@ -159,6 +160,9 @@ function SessionChrome({
     armTap,
     phase,
   });
+  useEffect(() => {
+    if (drill.placing) setAdjustOpen(true);
+  }, [drill.placing]);
   const primary = phase === "arming" ? "Cancel" : running ? "Stop" : "Start counting";
   const safeX =
     "px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]";
@@ -238,6 +242,28 @@ function SessionChrome({
             </p>
           ) : null}
         </div>
+        {drill.placing ? (
+          <div className="pointer-events-auto mt-2">
+            {adjustOpen ? (
+              <PlacementDock drill={drill} onHide={() => setAdjustOpen(false)} />
+            ) : (
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="bg-ink/80"
+                  onClick={() => setAdjustOpen(true)}
+                  data-testid="dribble-adjust-boxes"
+                >
+                  Adjust boxes
+                </Button>
+                <Button size="sm" onClick={drill.onBegin} data-testid="dribble-placement-start">
+                  Start
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : null}
       </div>
 
       {phase === "arming" ? (
@@ -387,7 +413,6 @@ function SessionChrome({
             </div>
           ) : null}
           <DrillPicker drill={drill} />
-          {drill.placing ? <PlacementDock drill={drill} /> : null}
           {drill.placing ? null : (
           <>
           <div className="pointer-events-auto flex flex-col gap-2 landscape:flex-row landscape:items-center">

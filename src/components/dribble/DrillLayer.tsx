@@ -266,23 +266,39 @@ function RangeControl({
   );
 }
 
-function PlacementDock({ drill }: { drill: DrillChrome }) {
+function PlacementDock({
+  drill,
+  onHide,
+}: {
+  drill: DrillChrome;
+  onHide: () => void;
+}) {
   if (!drill.placing) return null;
   return (
     <section
-      className="pointer-events-auto rounded-2xl bg-ink/75 px-3 py-2 text-paper shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm"
+      className="pointer-events-auto max-h-[34vh] overflow-y-auto rounded-2xl bg-ink/75 px-3 py-2 text-paper shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm"
       data-testid="dribble-placement"
     >
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-paper/80">Watch the boxes move, then start.</p>
-        <button
-          type="button"
-          className="text-xs font-semibold text-paper/70 underline-offset-2 hover:underline"
-          onClick={drill.onResetBoxes}
-          data-testid="dribble-reset-boxes"
-        >
-          Reset boxes
-        </button>
+        <span className="flex items-center gap-3">
+          <button
+            type="button"
+            className="text-xs font-semibold text-paper/70 underline-offset-2 hover:underline"
+            onClick={onHide}
+            data-testid="dribble-hide-boxes"
+          >
+            Hide
+          </button>
+          <button
+            type="button"
+            className="text-xs font-semibold text-paper/70 underline-offset-2 hover:underline"
+            onClick={drill.onResetBoxes}
+            data-testid="dribble-reset-boxes"
+          >
+            Reset boxes
+          </button>
+        </span>
       </div>
       <div className="mt-1 grid grid-cols-2 gap-x-3">
         <RangeControl

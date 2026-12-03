@@ -204,4 +204,38 @@ describe("ColorTracker", () => {
     expect(sampleColor(data, 80, 60, 8, 8, 4)).toBeNull();
     expect(matchesRgb(210, 206, 200, ORANGE_BALL, toleranceFromLevel(1))).toBe(false);
   });
+
+  it("keeps a locked vertical pound streak and an upward rebound inside the last gate", () => {
+    const data = blank(160, 120, [36, 48, 56]);
+    for (let y = 30; y < 54; y++) {
+      for (let x = 36; x < 46; x++) {
+        const o = (y * 160 + x) * 4;
+        data[o] = orange.r;
+        data[o + 1] = orange.g;
+        data[o + 2] = orange.b;
+      }
+    }
+    const unlocked = new ColorTracker().find(data, 160, 120, params());
+    expect(unlocked).toBeNull();
+    const locked = new ColorTracker().find(
+      data,
+      160,
+      120,
+      params({ prior: { x: 41, y: 42 }, gatePx: 36 }),
+    );
+    expect(locked).not.toBeNull();
+    const rebound = new ColorTracker().find(
+      data,
+      160,
+      120,
+      params({
+        prior: { x: 41, y: 100 },
+        anchor: { x: 41, y: 42 },
+        gatePx: 24,
+        blur: true,
+      }),
+    );
+    expect(rebound).not.toBeNull();
+    expect(rebound?.y ?? 0).toBeLessThan(60);
+  });
 });

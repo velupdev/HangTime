@@ -1,6 +1,8 @@
 import { AxisPicker, type MotionAxis } from "./axisPicker.ts";
 import { BounceDetector, type BouncePhase } from "./bounceDetector.ts";
-import { sampleColor, toleranceFromLevel, type ColorTarget } from "./color.ts";
+import { sampleColor, sampleIsSkin, toleranceFromLevel, type ColorTarget } from "./color.ts";
+import { fuseBallTrack, type AiBall } from "./hybrid.ts";
+import type { BallAi } from "./ball-ai.ts";
 import {
   coverTransform,
   displayToSource,
@@ -83,6 +85,11 @@ export class VisionSession {
   private prior: { x: number; y: number } | null = null;
   private vx = 0;
   private vy = 0;
+  private adapted: ColorTarget | null = null;
+  private ballAi: BallAi | null = null;
+  private aiStarted = false;
+  private aiBusy = false;
+  private lastAi = 0;
   private lastRadius = 12;
   private misses = 0;
   private axis: MotionAxis = "y";
@@ -116,6 +123,7 @@ export class VisionSession {
       stageH: number,
       now: number,
     ) => void;
+    onAdaptColor?: (color: ColorTarget) => void;
   };
 
   constructor(els: {
@@ -131,14 +139,63 @@ export class VisionSession {
       stageH: number,
       now: number,
     ) => void;
+    onAdaptColor?: (color: ColorTarget) => void;
   }) {
     this.els = els;
     this.processCtx = this.process.getContext("2d", { willReadFrequently: true });
+    this.kickAi();
+  }
+
+  private kickAi() {
+    if (this.aiStarted || typeof window === "undefined") return;
+    this.aiStarted = true;
+    void import("./ball-ai.ts")
+      .then((mod) => mod.createBallAi())
+      .then((ai) => {
+        this.ballAi = ai;
+      })
+      .catch(() => {
+        this.ballAi = null;
+      });
+  }
+
+  private applyAi(ball: AiBall | null) {
+    const decision = fuseBallTrack({
+      ai: ball,
+      color: this.prior,
+      locked: this.prior != null && this.misses < 8,
+    });
+    if (decision.snap) {
+      this.prior = { x: decision.snap.x, y: decision.snap.y };
+      this.lastRadius = Math.max(8, decision.snap.radius);
+      this.vx = 0;
+      this.vy = 0;
+      this.misses = 0;
+    }
+    if (!decision.adaptColor || !ball || !this.lastImage) return;
+    const color = sampleColor(
+      this.lastImage.data,
+      this.lastImage.width,
+      this.lastImage.height,
+      ball.cx,
+      ball.cy,
+      Math.max(4, ball.radius * 0.45),
+    );
+    if (!color || sampleIsSkin(color)) return;
+    const previous = this.adapted;
+    this.adapted = color;
+    const shifted =
+      !previous ||
+      Math.abs(previous.h - color.h) > 2 ||
+      Math.abs(previous.s - color.s) > 0.04 ||
+      Math.abs(previous.v - color.v) > 0.04;
+    if (shifted) this.els.onAdaptColor?.(color);
   }
 
   /** Drop the color lock and the in-progress bounce, but keep the score. */
   resetLock() {
     this.prior = null;
+    this.adapted = null;
     this.vx = 0;
     this.vy = 0;
     this.misses = 0;
@@ -198,6 +255,23 @@ export class VisionSession {
     drawOriented(ctx2d, source.image, rotation, pw, ph);
     const image = ctx2d.getImageData(0, 0, pw, ph);
     this.lastImage = image;
+    if (this.ballAi && !this.aiBusy && (now - this.lastAi > 130 || !this.prior)) {
+      this.aiBusy = true;
+      this.lastAi = now;
+      const canvas = this.process;
+      void Promise.resolve()
+        .then(() => {
+          try {
+            return this.ballAi?.detect(canvas) ?? null;
+          } catch {
+            return null;
+          }
+        })
+        .then((ball) => this.applyAi(ball))
+        .finally(() => {
+          this.aiBusy = false;
+        });
+    }
     this.sourceSize = { width: oriented.width, height: oriented.height };
 
     const diag = Math.hypot(pw, ph);
@@ -207,11 +281,12 @@ export class VisionSession {
       ? { x: this.prior.x + this.vx, y: this.prior.y + this.vy }
       : null;
     const hit = this.tracker.find(image.data, pw, ph, {
-      target: settings.target,
+      target: this.adapted ?? settings.target,
       tolerance: toleranceFromLevel(settings.toleranceLevel),
       minArea: this.lastArea > 0 ? Math.max(30, this.lastArea * 0.35) : 36,
       maxAreaRatio: 0.28,
       prior: predicted,
+      anchor: this.prior,
       gatePx: gate,
       areaHint: this.misses < 12 ? this.lastArea : null,
       blur: speed > 2.2,

@@ -18,7 +18,7 @@ export type ColorTolerance = {
 export const ORANGE_BALL: ColorTarget = { h: 22, s: 0.82, v: 0.92 };
 
 /** 0 is strict, 1 is loose. */
-export const DEFAULT_TOLERANCE_LEVEL = 0.45;
+export const DEFAULT_TOLERANCE_LEVEL = 0.62;
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
