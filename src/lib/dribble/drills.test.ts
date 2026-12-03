@@ -9,6 +9,10 @@ import {
   circleHitsRect,
   drillPreviewSteps,
   heightFromCanvasY,
+  HoldProgress,
+  clampHipToFloor,
+  heightTier,
+  hipSliderRange,
   placeBox,
   scaleFromSize,
   screenSide,
@@ -230,6 +234,54 @@ describe("hit detection", () => {
     expect(land("right", 3200)).toBe(true);
     expect(round.cue()).toBe("Cross");
     expect(round.step()).toEqual({ side: "center", height: "floor" });
+  });
+
+  it("adds one hip touch for each extra pound before the cross", () => {
+    const land = (round: DrillRound, at: number) => {
+      expect(round.update(true, at)).toBe(true);
+      round.update(false, at + 20);
+    };
+    const two = new DrillRound("pound-crossover", { pounds: 2 });
+    expect(two.cue()).toBe("Right ×3");
+    land(two, 1000);
+    land(two, 1200);
+    expect(two.cue()).toBe("Right ×1");
+    land(two, 1400);
+    expect(two.step()).toEqual({ side: "center", height: "floor" });
+
+    const three = new DrillRound("pound-crossover", { pounds: 3 });
+    expect(three.cue()).toBe("Right ×4");
+    for (let i = 0; i < 4; i++) land(three, 2000 + i * 200);
+    expect(three.step()).toEqual({ side: "center", height: "floor" });
+  });
+
+  it("keeps an air-stall hold through a short flicker and finishes it", () => {
+    const hold = new HoldProgress(500, 180);
+    expect(hold.push(true, 200)).toBe(false);
+    expect(hold.fraction()).toBeCloseTo(0.2);
+    expect(hold.push(false, 100)).toBe(false);
+    expect(hold.fraction()).toBeCloseTo(0.2);
+    expect(hold.push(false, 100)).toBe(false);
+    expect(hold.fraction()).toBe(0);
+    for (let i = 0; i < 4; i++) expect(hold.push(true, 100)).toBe(false);
+    expect(hold.push(true, 100)).toBe(true);
+
+    const round = new DrillRound("air-stall", { holdMs: 100 });
+    expect(round.cue()).toBe("Hold right");
+    expect(round.updateHold(true, 1000)).toBe(false);
+    expect(round.updateHold(false, 1080)).toBe(false);
+    expect(round.updateHold(true, 1200)).toBe(true);
+    expect(round.hits).toBe(1);
+    expect(round.cue()).toBe("Cross");
+  });
+
+  it("calls a short hip-to-floor gap low and a tall gap high", () => {
+    expect(heightTier(0.7, 0.62)).toBe("low");
+    expect(heightTier(0.7, 0.52)).toBe("mid");
+    expect(heightTier(0.74, 0.42)).toBe("high");
+    expect(hipSliderRange(0.74).low).toBeLessThan(0.74);
+    expect(hipSliderRange(0.74).low).toBeGreaterThan(0.6);
+    expect(clampHipToFloor(0.6, 0.68)).toBeLessThan(0.6);
   });
 
   it("follows the crossover order as hits land", () => {

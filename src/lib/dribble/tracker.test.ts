@@ -150,6 +150,50 @@ describe("ColorTracker", () => {
     expect(hit).toBeNull();
   });
 
+  it("follows the moving ball instead of a larger still blob", () => {
+    const tracker = new ColorTracker();
+    const first = blank(160, 120, [36, 48, 56]);
+    disc(first, 160, 30, 60, 16, [orange.r, orange.g, orange.b]);
+    disc(first, 160, 120, 60, 9, [orange.r, orange.g, orange.b]);
+    tracker.find(first, 160, 120, params());
+    const next = blank(160, 120, [36, 48, 56]);
+    disc(next, 160, 30, 60, 16, [orange.r, orange.g, orange.b]);
+    disc(next, 160, 120, 90, 9, [orange.r, orange.g, orange.b]);
+    const hit = tracker.find(next, 160, 120, params());
+    expect(hit).not.toBeNull();
+    expect(hit?.x ?? 0).toBeGreaterThan(90);
+  });
+
+  it("keeps a locked ball that has stopped inside the gate", () => {
+    const tracker = new ColorTracker();
+    const frame = blank(160, 120, [36, 48, 56]);
+    disc(frame, 160, 40, 70, 12, [orange.r, orange.g, orange.b]);
+    disc(frame, 160, 120, 40, 14, [orange.r, orange.g, orange.b]);
+    const hit = tracker.find(
+      frame,
+      160,
+      120,
+      params({ prior: { x: 40, y: 70 }, gatePx: 28 }),
+    );
+    expect(hit).not.toBeNull();
+    expect(hit?.x ?? 99).toBeLessThan(60);
+  });
+
+  it("ignores a glare pixel when sampling the ball", () => {
+    const data = blank(80, 60, [30, 32, 34]);
+    disc(data, 80, 40, 30, 12, [orange.r, orange.g, orange.b]);
+    const glare = (40 * 80 + 40) * 4;
+    data[glare] = 255;
+    data[glare + 1] = 255;
+    data[glare + 2] = 255;
+    const sampled = sampleColor(data, 80, 60, 40, 30, 6);
+    expect(sampled).not.toBeNull();
+    expect(sampled?.v ?? 1).toBeLessThan(0.97);
+    const tol = toleranceFromLevel(0.45);
+    const red = { h: ORANGE_BALL.h + tol.hue + 3, s: 0.8, v: 0.5 };
+    expect(matchesRgb(hsvToRgb(red.h, red.s, red.v).r, hsvToRgb(red.h, red.s, red.v).g, hsvToRgb(red.h, red.s, red.v).b, ORANGE_BALL, tol, true)).toBe(false);
+  });
+
   it("samples a tap on the ball and rejects a gray wall", () => {
     const data = blank(80, 60, [210, 206, 200]);
     disc(data, 80, 40, 30, 12, [orange.r, orange.g, orange.b]);

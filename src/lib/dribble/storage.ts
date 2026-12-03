@@ -129,7 +129,12 @@ export function saveTuning(tuning: Tuning) {
   writeJson(TUNE_KEY, tuning);
 }
 
-export type DrillId = "right-pound" | "left-pound" | "crossover" | "pound-crossover";
+export type DrillId =
+  | "right-pound"
+  | "left-pound"
+  | "crossover"
+  | "pound-crossover"
+  | "air-stall";
 
 export type DrillRecord = { hits: number; bestSplit: number | null; at: string };
 
@@ -137,7 +142,13 @@ export function loadDrillBests(): Partial<Record<DrillId, DrillRecord>> {
   const parsed = readJson(DRILL_KEY);
   if (!parsed || typeof parsed !== "object") return {};
   const out: Partial<Record<DrillId, DrillRecord>> = {};
-  for (const id of ["right-pound", "left-pound", "crossover", "pound-crossover"] as const) {
+  for (const id of [
+    "right-pound",
+    "left-pound",
+    "crossover",
+    "pound-crossover",
+    "air-stall",
+  ] as const) {
     const row = (parsed as Record<string, unknown>)[id];
     const record = readDrillRecord(row);
     if (record) out[id] = record;

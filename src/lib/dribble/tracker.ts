@@ -99,6 +99,11 @@ export type TrackParams = {
   gatePx: number;
   /** When we already have a lock, ignore blobs much bigger or smaller than the ball. */
   areaHint?: number | null;
+  /**
+   * The lock is moving fast. Pixels inside the gate may match a dimmer,
+   * less saturated ball. Hue is not widened.
+   */
+  blur?: boolean;
 };
 
 /**
@@ -122,6 +127,11 @@ export class ColorTracker {
   private minY = new Int32Array(0);
   private maxY = new Int32Array(0);
   mask = new Uint8Array(0);
+  private readonly motionCols = 16;
+  private readonly motionRows = 12;
+  private motion = new Float32Array(16 * 12);
+  private prevLuma = new Uint8Array(16 * 12);
+  private seenMotion = false;
 
   find(
     data: Uint8ClampedArray,
@@ -133,17 +143,32 @@ export class ColorTracker {
     this.ensure(width, height);
     const { match, dilated, labels } = this;
 
-    for (let i = 0; i < n; i++) {
-      const o = i * 4;
-      match[i] = matchesRgb(
-        data[o] ?? 0,
-        data[o + 1] ?? 0,
-        data[o + 2] ?? 0,
-        params.target,
-        params.tolerance,
-      )
-        ? 1
-        : 0;
+    this.updateMotion(data, width, height);
+    const blur = Boolean(params.blur && params.prior && params.gatePx > 0);
+    const gateX = params.prior?.x ?? 0;
+    const gateY = params.prior?.y ?? 0;
+    const gate2 = params.gatePx * params.gatePx;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const o = i * 4;
+        let relax = false;
+        if (blur) {
+          const dx = x - gateX;
+          const dy = y - gateY;
+          relax = dx * dx + dy * dy <= gate2;
+        }
+        match[i] = matchesRgb(
+          data[o] ?? 0,
+          data[o + 1] ?? 0,
+          data[o + 2] ?? 0,
+          params.target,
+          params.tolerance,
+          relax,
+        )
+          ? 1
+          : 0;
+      }
     }
 
     dilated.fill(0);
@@ -286,9 +311,14 @@ export class ColorTracker {
       // Prefer round blobs near the last ball, not the biggest warm patch.
       const roundness = fill * (1 - Math.min(1, Math.abs(aspect - 1)));
       let score = roundness * Math.sqrt(area);
+      const motion = this.motionAt(cx, cy, width, height);
       if (params.prior && params.gatePx > 0) {
         const dist = Math.hypot(cx - params.prior.x, cy - params.prior.y);
         score /= 1 + dist / Math.max(8, params.gatePx);
+        // A held ball may sit still inside the gate. Do not demand motion.
+      } else {
+        // No lock yet: a moving blob beats a stationary shoe or cone.
+        score *= 0.12 + 0.88 * Math.min(1, motion / 0.06);
       }
       if (head && cy < head.maxY) score *= 0.2;
       if (score > bestArea) {
@@ -310,6 +340,45 @@ export class ColorTracker {
     }
 
     return best;
+  }
+
+  /** 0 is still, about 1 is a cell that just changed a lot. */
+  private motionAt(x: number, y: number, width: number, height: number): number {
+    const cols = this.motionCols;
+    const rows = this.motionRows;
+    const gx = Math.min(cols - 1, Math.max(0, Math.floor((x / width) * cols)));
+    const gy = Math.min(rows - 1, Math.max(0, Math.floor((y / height) * rows)));
+    return this.motion[gy * cols + gx] ?? 0;
+  }
+
+  private updateMotion(data: Uint8ClampedArray, width: number, height: number) {
+    const cols = this.motionCols;
+    const rows = this.motionRows;
+    const n = cols * rows;
+    const sum = new Float64Array(n);
+    const count = new Uint32Array(n);
+    const cellW = width / cols;
+    const cellH = height / rows;
+    for (let y = 0; y < height; y++) {
+      const gy = Math.min(rows - 1, Math.floor(y / cellH));
+      for (let x = 0; x < width; x++) {
+        const gx = Math.min(cols - 1, Math.floor(x / cellW));
+        const i = gy * cols + gx;
+        const o = (y * width + x) * 4;
+        const luma =
+          0.299 * (data[o] ?? 0) + 0.587 * (data[o + 1] ?? 0) + 0.114 * (data[o + 2] ?? 0);
+        sum[i] = (sum[i] ?? 0) + luma;
+        count[i] = (count[i] ?? 0) + 1;
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const luma = (sum[i] ?? 0) / Math.max(1, count[i] ?? 1);
+      const prev = this.prevLuma[i] ?? 0;
+      const delta = this.seenMotion ? Math.abs(luma - prev) / 255 : 0;
+      this.motion[i] = (this.motion[i] ?? 0) * 0.45 + delta;
+      this.prevLuma[i] = luma;
+    }
+    this.seenMotion = true;
   }
 
   private ensure(width: number, height: number) {

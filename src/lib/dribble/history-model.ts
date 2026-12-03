@@ -4,8 +4,12 @@ export const DRIBBLE_DRILLS = [
   "left-pound",
   "crossover",
   "pound-crossover",
+  "air-stall",
   "challenge",
 ] as const;
+
+export type HeightTier = "low" | "mid" | "high";
+export type PoundCount = 1 | 2 | 3;
 
 export type DribbleDrill = (typeof DRIBBLE_DRILLS)[number];
 
@@ -16,16 +20,13 @@ export type DribbleSessionInput = {
   averageSplitMs: number | null;
   fastestSplitMs: number | null;
   durationMs: number;
+  heightTier?: HeightTier | null;
+  poundCount?: PoundCount | null;
+  holdMs?: number | null;
 };
 
-export type DribbleSessionRow = {
+export type DribbleSessionRow = DribbleSessionInput & {
   id: number;
-  playerId: number;
-  drill: DribbleDrill;
-  hits: number;
-  averageSplitMs: number | null;
-  fastestSplitMs: number | null;
-  durationMs: number;
   createdAt: string;
 };
 
@@ -68,6 +69,17 @@ export function isDribbleDrill(value: string): value is DribbleDrill {
   return (DRIBBLE_DRILLS as readonly string[]).includes(value);
 }
 
+export function roundTitle(row: {
+  drill: string;
+  poundCount?: number | null;
+  holdMs?: number | null;
+}): string {
+  const name = drillLabel(row.drill);
+  if (row.drill === "pound-crossover" && row.poundCount) return `${name} (${row.poundCount})`;
+  if (row.drill === "air-stall" && row.holdMs) return `${name} (${row.holdMs / 1000}s)`;
+  return name;
+}
+
 export function drillLabel(drill: string): string {
   switch (drill) {
     case "right-pound":
@@ -78,6 +90,8 @@ export function drillLabel(drill: string): string {
       return "Crossover";
     case "pound-crossover":
       return "Pound crossover";
+    case "air-stall":
+      return "Air stall";
     case "challenge":
       return "30-second challenge";
     default:
@@ -100,6 +114,9 @@ export function parseDribbleSession(input: {
   averageSplitMs?: number | null;
   fastestSplitMs?: number | null;
   durationMs: number;
+  heightTier?: string | null;
+  poundCount?: number | null;
+  holdMs?: number | null;
 }): DribbleSessionInput {
   if (!Number.isInteger(input.playerId) || input.playerId <= 0) {
     throw new Error("Unknown player.");
@@ -123,7 +140,25 @@ export function parseDribbleSession(input: {
     averageSplitMs: challenge ? null : optionalMs(input.averageSplitMs ?? null),
     fastestSplitMs: challenge ? null : optionalMs(input.fastestSplitMs ?? null),
     durationMs: input.durationMs,
+    heightTier: challenge ? null : parseTier(input.heightTier),
+    poundCount: input.drill === "pound-crossover" ? parsePounds(input.poundCount) : null,
+    holdMs: input.drill === "air-stall" ? parseHold(input.holdMs) : null,
   };
+}
+
+function parseTier(value: unknown): HeightTier | null {
+  if (value === "low" || value === "mid" || value === "high") return value;
+  return null;
+}
+
+function parsePounds(value: unknown): PoundCount | null {
+  if (value === 1 || value === 2 || value === 3) return value;
+  return null;
+}
+
+function parseHold(value: unknown): number | null {
+  if (value === 1000 || value === 2000 || value === 3000) return value;
+  return null;
 }
 
 type BestSource = {

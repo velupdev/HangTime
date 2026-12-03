@@ -34,6 +34,30 @@ export function playBounce() {
   osc.stop(now + 0.1);
 }
 
+/** Two bright notes when an air-stall hold finishes. */
+export function playStall() {
+  const ctx = context();
+  if (!ctx) return;
+  if (ctx.state === "suspended") void ctx.resume();
+  const now = ctx.currentTime;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.06, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+  gain.connect(ctx.destination);
+  for (const [offset, freq] of [
+    [0, 740],
+    [0.12, 988],
+  ] as const) {
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now + offset);
+    osc.connect(gain);
+    osc.start(now + offset);
+    osc.stop(now + offset + 0.16);
+  }
+}
+
 /** A brighter blip than a bounce, for a target hit. */
 export function playHit() {
   const ctx = context();

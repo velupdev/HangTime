@@ -81,6 +81,8 @@ export class VisionSession {
   private process = document.createElement("canvas");
   private processCtx: CanvasRenderingContext2D | null;
   private prior: { x: number; y: number } | null = null;
+  private vx = 0;
+  private vy = 0;
   private lastRadius = 12;
   private misses = 0;
   private axis: MotionAxis = "y";
@@ -137,6 +139,8 @@ export class VisionSession {
   /** Drop the color lock and the in-progress bounce, but keep the score. */
   resetLock() {
     this.prior = null;
+    this.vx = 0;
+    this.vy = 0;
     this.misses = 0;
     this.lastArea = 0;
     this.detector.reset();
@@ -146,6 +150,8 @@ export class VisionSession {
   lockAt(processX: number, processY: number) {
     this.detector.reset();
     this.prior = { x: processX, y: processY };
+    this.vx = 0;
+    this.vy = 0;
     this.misses = 0;
     this.lastRadius = 14;
   }
@@ -196,17 +202,28 @@ export class VisionSession {
 
     const diag = Math.hypot(pw, ph);
     const gate = this.prior ? Math.min(Math.max(24, this.lastRadius * 3), diag * 0.22) : 0;
+    const speed = Math.hypot(this.vx, this.vy);
+    const predicted = this.prior
+      ? { x: this.prior.x + this.vx, y: this.prior.y + this.vy }
+      : null;
     const hit = this.tracker.find(image.data, pw, ph, {
       target: settings.target,
       tolerance: toleranceFromLevel(settings.toleranceLevel),
       minArea: this.lastArea > 0 ? Math.max(30, this.lastArea * 0.35) : 36,
       maxAreaRatio: 0.28,
-      prior: this.prior,
+      prior: predicted,
       gatePx: gate,
       areaHint: this.misses < 12 ? this.lastArea : null,
+      blur: speed > 2.2,
     });
 
     if (hit) {
+      if (this.prior) {
+        const dx = hit.x - this.prior.x;
+        const dy = hit.y - this.prior.y;
+        this.vx = this.vx * 0.55 + dx * 0.45;
+        this.vy = this.vy * 0.55 + dy * 0.45;
+      }
       this.misses = 0;
       this.prior = { x: hit.x, y: hit.y };
       this.lastRadius = hit.radius;
@@ -221,7 +238,12 @@ export class VisionSession {
       // Keep the last spot for a while so a person walking in doesn't become the ball.
       if (this.misses > 25) {
         this.prior = null;
+        this.vx = 0;
+        this.vy = 0;
         this.lastArea = 0;
+      } else {
+        this.vx *= 0.85;
+        this.vy *= 0.85;
       }
     }
 

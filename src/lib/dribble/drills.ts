@@ -5,7 +5,15 @@
  * flips either view.
  */
 
-export type DrillId = "right-pound" | "left-pound" | "crossover" | "pound-crossover";
+export type DrillId =
+  | "right-pound"
+  | "left-pound"
+  | "crossover"
+  | "pound-crossover"
+  | "air-stall";
+export type PoundCount = 1 | 2 | 3;
+export type HeightTier = "low" | "mid" | "high";
+export type DrillTuning = { pounds?: PoundCount; holdMs?: number };
 export type PlayerSide = "left" | "right" | "center";
 export type TargetHeight = "floor" | "hip";
 export type TargetStep = { side: PlayerSide; height: TargetHeight };
@@ -22,7 +30,9 @@ export const DEFAULT_ZONES: ZoneLayout = { floorY: 0.66, hipY: 0.42, scale: 1 };
  * on screen). `high` is the top of the slider (smaller Y, higher on screen).
  */
 export const FLOOR_CANVAS = { low: 0.74, high: 0.5 };
-export const HIP_CANVAS = { low: 0.55, high: 0.28 };
+/** Hip boxes can sit close to the floor, with a small gap so the two boxes stay distinct. */
+export const HIP_CANVAS = { low: 0.68, high: 0.28 };
+export const HIP_CLEARANCE = 0.06;
 export const BOX_SCALE = { small: 0.72, large: 1.35 };
 
 /** Slider 0 sits at the low end of the screen. Slider 1 sits at the high end. */
@@ -48,6 +58,37 @@ export function sizeFromScale(scale: number): number {
   return clamp((scale - BOX_SCALE.small) / span, 0, 1);
 }
 
+/** Slider range for the hip box, kept a little above the current floor box. */
+export function hipSliderRange(floorY: number): { low: number; high: number } {
+  const high = HIP_CANVAS.high;
+  const low = Math.min(HIP_CANVAS.low, Math.max(high + 0.08, floorY - HIP_CLEARANCE));
+  return { low, high };
+}
+
+export function clampHipToFloor(floorY: number, hipY: number): number {
+  const range = hipSliderRange(floorY);
+  return Math.min(range.low, Math.max(range.high, hipY));
+}
+
+/** Low when the hip box is close to the floor, high when there is a tall gap. */
+export function heightTier(floorY: number, hipY: number): HeightTier {
+  const gap = floorY - hipY;
+  if (gap < 0.14) return "low";
+  if (gap < 0.24) return "mid";
+  return "high";
+}
+
+export function heightTierLabel(tier: HeightTier): string {
+  if (tier === "low") return "Low";
+  if (tier === "mid") return "Mid";
+  return "High";
+}
+
+/** 1 pound is two hip touches, 2 pounds is three, 3 pounds is four. */
+export function poundHipHits(pounds: PoundCount): number {
+  return pounds + 1;
+}
+
 export const DRILL_INFO: Record<DrillId, { name: string; blurb: string }> = {
   "right-pound": {
     name: "Right-hand pound",
@@ -63,11 +104,18 @@ export const DRILL_INFO: Record<DrillId, { name: string; blurb: string }> = {
   },
   "pound-crossover": {
     name: "Pound crossover",
-    blurb: "Two on the right, cross, two on the left.",
+    blurb: "Pounds on one hip, then cross to the other.",
+  },
+  "air-stall": {
+    name: "Air stall",
+    blurb: "Hold the ball in the hip box, then cross.",
   },
 };
 
-const SEQUENCES: Record<DrillId, readonly TargetStep[]> = {
+const SEQUENCES: Record<
+  Exclude<DrillId, "pound-crossover" | "air-stall">,
+  readonly TargetStep[]
+> = {
   "right-pound": [
     { side: "right", height: "floor" },
     { side: "right", height: "hip" },
@@ -82,26 +130,46 @@ const SEQUENCES: Record<DrillId, readonly TargetStep[]> = {
     { side: "center", height: "floor" },
     { side: "right", height: "hip" },
   ],
-  "pound-crossover": [
-    { side: "right", height: "hip" },
-    { side: "right", height: "hip" },
-    { side: "center", height: "floor" },
-    { side: "left", height: "hip" },
-    { side: "left", height: "hip" },
-    { side: "center", height: "floor" },
-  ],
 };
 
-export function targetAt(drill: DrillId, index: number): TargetStep {
-  const steps = SEQUENCES[drill];
+const AIR_STALL: readonly TargetStep[] = [
+  { side: "right", height: "hip" },
+  { side: "center", height: "floor" },
+  { side: "left", height: "hip" },
+  { side: "center", height: "floor" },
+];
+
+export function stepsFor(drill: DrillId, tuning: DrillTuning = {}): readonly TargetStep[] {
+  if (drill === "pound-crossover") {
+    const hits = poundHipHits(tuning.pounds ?? 1);
+    const right: TargetStep[] = Array.from({ length: hits }, () => ({
+      side: "right",
+      height: "hip",
+    }));
+    const left: TargetStep[] = Array.from({ length: hits }, () => ({
+      side: "left",
+      height: "hip",
+    }));
+    return [...right, { side: "center", height: "floor" }, ...left, { side: "center", height: "floor" }];
+  }
+  if (drill === "air-stall") return AIR_STALL;
+  return SEQUENCES[drill];
+}
+
+export function targetAt(drill: DrillId, index: number, tuning: DrillTuning = {}): TargetStep {
+  const steps = stepsFor(drill, tuning);
   return steps[index % steps.length]!;
 }
 
+export function stepIsHold(drill: DrillId, step: TargetStep): boolean {
+  return drill === "air-stall" && step.height === "hip";
+}
+
 /** One box per distinct target, in drill order, for the live placement preview. */
-export function drillPreviewSteps(drill: DrillId): TargetStep[] {
+export function drillPreviewSteps(drill: DrillId, tuning: DrillTuning = {}): TargetStep[] {
   const seen = new Set<string>();
   const steps: TargetStep[] = [];
-  for (const step of SEQUENCES[drill]) {
+  for (const step of stepsFor(drill, tuning)) {
     const key = `${step.side}-${step.height}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -135,12 +203,12 @@ export type PoseAnchors = {
 };
 
 /** How many identical boxes are left, including the current one. */
-export function repeatsLeft(drill: DrillId, index: number): number {
-  const current = targetAt(drill, index);
-  const length = SEQUENCES[drill].length;
+export function repeatsLeft(drill: DrillId, index: number, tuning: DrillTuning = {}): number {
+  const current = targetAt(drill, index, tuning);
+  const length = stepsFor(drill, tuning).length;
   let left = 0;
   for (let offset = 0; offset < length; offset += 1) {
-    const step = targetAt(drill, index + offset);
+    const step = targetAt(drill, index + offset, tuning);
     if (step.side !== current.side || step.height !== current.height) break;
     left += 1;
   }
@@ -153,12 +221,16 @@ export function bounceMatchesStep(step: TargetStep, ballSide: PlayerSide): boole
 }
 
 /** Short cue a player can read while dribbling. Pound crossover counts down each pair. */
-export function liveLabel(drill: DrillId, index: number): string {
-  const step = targetAt(drill, index);
+export function liveLabel(drill: DrillId, index: number, tuning: DrillTuning = {}): string {
+  const step = targetAt(drill, index, tuning);
+  if (drill === "air-stall") {
+    if (step.side === "center") return "Cross";
+    return step.side === "right" ? "Hold right" : "Hold left";
+  }
   if (drill !== "pound-crossover") return targetLabel(step);
   if (step.side === "center") return "Cross";
   const hand = step.side === "right" ? "Right" : "Left";
-  return `${hand} ×${repeatsLeft(drill, index)}`;
+  return `${hand} ×${repeatsLeft(drill, index, tuning)}`;
 }
 
 export function previewLabel(drill: DrillId, step: TargetStep): string {
@@ -263,26 +335,77 @@ export class TargetHits {
   }
 }
 
+/** Dwell timer for an air-stall hip box. A short gap does not wipe progress. */
+export class HoldProgress {
+  elapsed = 0;
+  private gap = 0;
+  readonly durationMs: number;
+  readonly graceMs: number;
+
+  constructor(durationMs: number, graceMs = 180) {
+    this.durationMs = durationMs;
+    this.graceMs = graceMs;
+  }
+
+  reset() {
+    this.elapsed = 0;
+    this.gap = 0;
+  }
+
+  /** True when this sample finishes the hold. */
+  push(inside: boolean, dtMs: number): boolean {
+    const dt = Math.max(0, Math.min(100, dtMs));
+    if (inside) {
+      this.gap = 0;
+      this.elapsed += dt;
+      if (this.elapsed >= this.durationMs) {
+        this.reset();
+        return true;
+      }
+      return false;
+    }
+    if (this.elapsed <= 0) return false;
+    this.gap += dt;
+    if (this.gap >= this.graceMs) this.reset();
+    return false;
+  }
+
+  fraction(): number {
+    if (this.durationMs <= 0) return 0;
+    return Math.min(1, this.elapsed / this.durationMs);
+  }
+}
+
 export class DrillRound {
   hits = 0;
   index = 0;
   bestSplitMs: number | null = null;
+  holdFraction = 0;
   private readonly splits: number[] = [];
   private lastHitAt: number | null = null;
+  private lastSampleAt: number | null = null;
   private readonly sensor = new TargetHits();
+  private readonly hold: HoldProgress;
 
   private readonly drill: DrillId;
+  private readonly tuning: DrillTuning;
 
-  constructor(drill: DrillId) {
+  constructor(drill: DrillId, tuning: DrillTuning = {}) {
     this.drill = drill;
+    this.tuning = tuning;
+    this.hold = new HoldProgress(tuning.holdMs ?? 2000);
   }
 
   step(): TargetStep {
-    return targetAt(this.drill, this.index);
+    return targetAt(this.drill, this.index, this.tuning);
   }
 
   cue(): string {
-    return liveLabel(this.drill, this.index);
+    return liveLabel(this.drill, this.index, this.tuning);
+  }
+
+  holding(): boolean {
+    return stepIsHold(this.drill, this.step());
   }
 
   /**
@@ -300,6 +423,34 @@ export class DrillRound {
     this.lastHitAt = now;
     this.hits += 1;
     this.index += 1;
+    this.hold.reset();
+    this.holdFraction = 0;
+    return true;
+  }
+
+  /**
+   * Air-stall hip boxes. A flicker shorter than the grace period keeps the
+   * countdown. Leaving for longer starts that hold over.
+   */
+  updateHold(inside: boolean, now: number): boolean {
+    if (!this.holding()) return this.update(inside, now);
+    const dt = this.lastSampleAt == null ? 16 : now - this.lastSampleAt;
+    this.lastSampleAt = now;
+    this.holdFraction = this.hold.fraction();
+    if (!this.hold.push(inside, dt)) {
+      this.holdFraction = this.hold.fraction();
+      return false;
+    }
+    if (this.lastHitAt != null) {
+      const split = now - this.lastHitAt;
+      this.splits.push(split);
+      if (this.bestSplitMs == null || split < this.bestSplitMs) this.bestSplitMs = split;
+    }
+    this.lastHitAt = now;
+    this.hits += 1;
+    this.index += 1;
+    this.hold.reset();
+    this.holdFraction = 0;
     return true;
   }
 

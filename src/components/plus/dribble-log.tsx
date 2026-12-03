@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { formatSplit } from "@/lib/dribble/drills";
-import { drillLabel, type DribbleHistory } from "@/lib/dribble/history-model";
+import { heightTierLabel } from "@/lib/dribble/drills";
+import { drillLabel, roundTitle, type DribbleHistory } from "@/lib/dribble/history-model";
 import { deleteDribbleSession, listDribbleHistory } from "@/lib/dribble/server";
 
 export function DribbleLog({ playerId, playerName }: { playerId: number; playerName: string }) {
@@ -89,7 +90,14 @@ export function DribbleLog({ playerId, playerName }: { playerId: number; playerN
             {history.sessions.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
-                  <p className="font-semibold">{drillLabel(row.drill)}</p>
+                  <p className="font-semibold">
+                    {roundTitle(row)}
+                    {row.heightTier ? (
+                      <span className="ml-2 rounded-full bg-fg/8 px-2 py-0.5 text-xs font-semibold tracking-wide text-muted uppercase">
+                        {heightTierLabel(row.heightTier)}
+                      </span>
+                    ) : null}
+                  </p>
                   <p className="text-sm text-muted">
                     {row.createdAt.slice(0, 10)}
                     {row.averageSplitMs != null ? ` · avg ${formatSplit(row.averageSplitMs)}` : ""}

@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/dribble/ui/button";
 import { Slider } from "@/components/dribble/ui/slider";
-import { DRILL_INFO, type DrillId, type NormRect } from "@/lib/dribble/drills";
+import { DRILL_INFO, type DrillId, type NormRect, type PoundCount } from "@/lib/dribble/drills";
 import type { DrillRecord } from "@/lib/dribble/storage";
 
 export type PreviewBox = { key: string; label: string; box: NormRect };
@@ -32,6 +32,10 @@ export type DrillChrome = {
   floorHeight: number;
   hipHeight: number;
   boxSize: number;
+  drillId: DrillId | null;
+  pounds: PoundCount;
+  holdMs: number;
+  holdFraction: number;
   bests: Partial<Record<DrillId, DrillRecord>>;
   result: {
     name: string;
@@ -49,6 +53,8 @@ export type DrillChrome = {
   onFloorHeight: (value: number) => void;
   onHipHeight: (value: number) => void;
   onBoxSize: (value: number) => void;
+  onPounds: (count: PoundCount) => void;
+  onHoldMs: (ms: number) => void;
   onResetBoxes: () => void;
   onBegin: () => void;
   onCancelPlacement: () => void;
@@ -56,7 +62,13 @@ export type DrillChrome = {
   signedIn: boolean;
 };
 
-const ORDER: DrillId[] = ["right-pound", "left-pound", "crossover", "pound-crossover"];
+const ORDER: DrillId[] = [
+  "right-pound",
+  "left-pound",
+  "crossover",
+  "pound-crossover",
+  "air-stall",
+];
 
 function DrillPicker({ drill }: { drill: DrillChrome }) {
   if (!drill.open) return null;
@@ -148,11 +160,13 @@ function TargetBox({
   label,
   flash,
   live = false,
+  holdFraction = 0,
 }: {
   box: NormRect;
   label: string;
   flash?: number;
   live?: boolean;
+  holdFraction?: number;
 }) {
   return (
     <div
@@ -166,7 +180,52 @@ function TargetBox({
         height: `${box.h * 100}%`,
       }}
     >
-      <p className="px-2 font-display text-xl leading-none text-ink">{label}</p>
+      <div className="flex w-full flex-col items-center gap-1 px-2">
+        <p className="font-display text-xl leading-none text-ink">{label}</p>
+        {holdFraction > 0 ? (
+          <span className="h-1.5 w-4/5 overflow-hidden rounded-full bg-ink/25">
+            <span
+              className="block h-full bg-ink"
+              style={{ width: `${Math.round(holdFraction * 100)}%` }}
+            />
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function PillRow({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { id: string; label: string }[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <div className="mt-2">
+      <p className="text-xs font-semibold">{label}</p>
+      <div className="mt-1 grid grid-cols-3 gap-1" role="group" aria-label={label}>
+        {options.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={option.id === value}
+            onClick={() => onChange(option.id)}
+            className={
+              option.id === value
+                ? "h-9 rounded-full bg-sun text-sm font-semibold text-ink"
+                : "h-9 rounded-full bg-white/10 text-sm font-semibold text-paper"
+            }
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -251,6 +310,30 @@ function PlacementDock({ drill }: { drill: DrillChrome }) {
         testId="dribble-box-size"
         onChange={drill.onBoxSize}
       />
+      {drill.drillId === "pound-crossover" ? (
+        <PillRow
+          label="Pounds before the cross"
+          value={String(drill.pounds)}
+          options={[
+            { id: "1", label: "1" },
+            { id: "2", label: "2" },
+            { id: "3", label: "3" },
+          ]}
+          onChange={(id) => drill.onPounds(Number(id) as PoundCount)}
+        />
+      ) : null}
+      {drill.drillId === "air-stall" ? (
+        <PillRow
+          label="Hold"
+          value={String(drill.holdMs)}
+          options={[
+            { id: "1000", label: "1s" },
+            { id: "2000", label: "2s" },
+            { id: "3000", label: "3s" },
+          ]}
+          onChange={(id) => drill.onHoldMs(Number(id))}
+        />
+      ) : null}
       <div className="mt-1 grid grid-cols-2 gap-2">
         <Button size="sm" variant="ghost" className="bg-white/10" onClick={drill.onCancelPlacement}>
           Cancel
@@ -333,7 +416,13 @@ function DrillLayer({ drill }: { drill: DrillChrome }) {
           ))
         : null}
       {drill.showBox && drill.box ? (
-        <TargetBox box={drill.box} label={drill.label} flash={drill.flash} live />
+        <TargetBox
+          box={drill.box}
+          label={drill.label}
+          flash={drill.flash}
+          live
+          holdFraction={drill.holdFraction}
+        />
       ) : null}
       {drill.result && drill.savePrompt ? (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink/75 p-5">

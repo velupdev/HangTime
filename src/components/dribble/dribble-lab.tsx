@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { HelpDialog } from "@/components/dribble/HelpDialog";
 import { HomeScreen } from "@/components/dribble/HomeScreen";
 import { SessionChrome } from "@/components/dribble/SessionChrome";
-import { playBounce, playHit, primeAudio } from "@/lib/dribble/beep";
+import { playBounce, playHit, playStall, primeAudio } from "@/lib/dribble/beep";
 import { ARM_MS, CHALLENGE_MS, armLabel, challengeSecondsLeft } from "@/lib/dribble/challenge";
 import { openCamera, stopStream, type Facing } from "@/lib/dribble/camera";
 import { cssColor, ORANGE_BALL, sampleIsSkin, type ColorTarget } from "@/lib/dribble/color";
@@ -15,28 +15,32 @@ import {
   tapSamplesColor,
 } from "@/lib/dribble/color-pick";
 import {
-  DRILL_INFO,
   DrillRound,
   FLOOR_CANVAS,
-  HIP_CANVAS,
   canvasYFromHeight,
   circleHitsRect,
+  clampHipToFloor,
   drillPreviewSteps,
   formatSplit,
   heightFromCanvasY,
+  heightTier,
+  hipSliderRange,
   liveLabel,
   placeBox,
   previewLabel,
   scaleFromSize,
   sizeFromScale,
   type DrillId,
+  type DrillTuning,
   type NormRect,
+  type PoundCount,
   type ZoneLayout,
 } from "@/lib/dribble/drills";
 import { DemoWorld, drawDemoFrame } from "@/lib/dribble/demoWorld";
 import {
   challengeBest,
   drillRecordBests,
+  roundTitle,
   shouldStoreRound,
   type DribbleHistory,
 } from "@/lib/dribble/history-model";
@@ -130,6 +134,8 @@ export default function DribbleLab({
   const [helpOpen, setHelpOpen] = useState(false);
   const [drillOpen, setDrillOpen] = useState(false);
   const [swapSides, setSwapSides] = useState(false);
+  const [pounds, setPounds] = useState<PoundCount>(1);
+  const [holdMs, setHoldMs] = useState(2000);
   const [zones, setZones] = useState<ZoneLayout>(loadBoxSettings);
   const [drillBests, setDrillBests] = useState(() => drillRecordBests(history.bests));
   const [saveNote, setSaveNote] = useState<string | null>(null);
@@ -156,6 +162,9 @@ export default function DribbleLab({
     hits: number;
     averageSplitMs: number | null;
     fastestSplitMs: number | null;
+    heightTier: "low" | "mid" | "high" | null;
+    poundCount: PoundCount | null;
+    holdMs: number | null;
   } | null>(null);
   const [savePlayerId, setSavePlayerId] = useState<number | null>(playerId);
   const [saving, setSaving] = useState(false);
@@ -213,6 +222,7 @@ export default function DribbleLab({
   const [roundKind, setRoundKindState] = useState<"challenge" | "drill">("challenge");
   const swapRef = useRef(false);
   const zonesRef = useRef<ZoneLayout>(zones);
+  const tuningRef = useRef<DrillTuning>({ pounds: 1, holdMs: 2000 });
   const drillBestsRef = useRef<Partial<Record<DrillId, DrillRecord>>>({});
   const playerIdRef = useRef<number | null>(playerId);
   const plusRef = useRef(plus);
@@ -270,7 +280,7 @@ export default function DribbleLab({
     );
     setDrillView({
       box,
-      label: liveLabel(drillIdRef.current ?? "right-pound", round.index),
+      label: liveLabel(drillIdRef.current ?? "right-pound", round.index, tuningRef.current),
       hits: round.hits,
       averageMs: round.averageSplitMs(),
       bestSplitMs: round.bestSplitMs,
@@ -279,12 +289,26 @@ export default function DribbleLab({
     });
   }
 
+  function summaryName(id: DrillId): string {
+    const title = roundTitle({
+      drill: id,
+      poundCount: id === "pound-crossover" ? (tuningRef.current.pounds ?? 1) : null,
+      holdMs: id === "air-stall" ? (tuningRef.current.holdMs ?? 2000) : null,
+    });
+    const tier = heightTier(zonesRef.current.floorY, zonesRef.current.hipY);
+    const badge = tier === "low" ? "Low" : tier === "mid" ? "Mid" : "High";
+    return `${title} · ${badge}`;
+  }
+
   function rememberPending(
     round: {
       drill: DrillId | "challenge";
       hits: number;
       averageSplitMs: number | null;
       fastestSplitMs: number | null;
+      heightTier: "low" | "mid" | "high" | null;
+      poundCount: PoundCount | null;
+      holdMs: number | null;
     } | null,
   ) {
     pendingRef.current = round;
@@ -321,6 +345,9 @@ export default function DribbleLab({
         averageSplitMs: round.averageSplitMs,
         fastestSplitMs: round.fastestSplitMs,
         durationMs: CHALLENGE_MS,
+        heightTier: round.heightTier,
+        poundCount: round.poundCount,
+        holdMs: round.holdMs,
       },
     })
       .then(() => {
@@ -379,6 +406,9 @@ export default function DribbleLab({
         hits: score,
         averageSplitMs: null,
         fastestSplitMs: null,
+        heightTier: null,
+        poundCount: null,
+        holdMs: null,
       });
       setSaveNote(null);
       return;
@@ -394,7 +424,7 @@ export default function DribbleLab({
   function beginDrill(now: number) {
     const id = drillIdRef.current;
     if (!id || phaseRef.current !== "arming") return;
-    drillRef.current = new DrillRound(id);
+    drillRef.current = new DrillRound(id, tuningRef.current);
     phaseRef.current = "drill";
     setPhase("drill");
     challengeStartRef.current = now;
@@ -434,11 +464,15 @@ export default function DribbleLab({
     });
     savePlayerIdRef.current = playerIdRef.current;
     setSavePlayerId(playerIdRef.current);
+    const tier = heightTier(zonesRef.current.floorY, zonesRef.current.hipY);
     rememberPending({
       drill: id,
       hits: round.hits,
       averageSplitMs: round.averageSplitMs(),
       fastestSplitMs: round.bestSplitMs,
+      heightTier: tier,
+      poundCount: id === "pound-crossover" ? (tuningRef.current.pounds ?? 1) : null,
+      holdMs: id === "air-stall" ? (tuningRef.current.holdMs ?? 2000) : null,
     });
     setSaveNote(null);
   }
@@ -474,7 +508,7 @@ export default function DribbleLab({
     const id = drillIdRef.current;
     if (!id || phaseRef.current !== "placing") return;
     setPreview([]);
-    drillRef.current = new DrillRound(id);
+    drillRef.current = new DrillRound(id, tuningRef.current);
     setRunning(false);
     armStartRef.current = performance.now();
     armTextRef.current = "3";
@@ -767,7 +801,8 @@ export default function DribbleLab({
       if (phaseNow === "drill") {
         const rect = { x: box.x * stageW, y: box.y * stageH, w: box.w * stageW, h: box.h * stageH };
         const overlapping = ball ? circleHitsRect(ball.x, ball.y, ball.r, rect) : false;
-        scored = round.update(overlapping, now);
+        const holding = round.holding();
+        scored = holding ? round.updateHold(overlapping, now) : round.update(overlapping, now);
         if (scored) {
           step = round.step();
           box = placeBox(
@@ -777,7 +812,10 @@ export default function DribbleLab({
             zonesRef.current,
             null,
           );
-          if (soundRef.current) playHit();
+          if (soundRef.current) {
+            if (holding) playStall();
+            else playHit();
+          }
           try {
             navigator.vibrate?.(18);
           } catch {
@@ -786,11 +824,11 @@ export default function DribbleLab({
           flashRef.current += 1;
         }
       }
-      if (!scored && now - drillPaintRef.current < 200) return;
+      if (!scored && !round.holding() && now - drillPaintRef.current < 200) return;
       drillPaintRef.current = now;
       setDrillView({
         box,
-        label: liveLabel(drillIdRef.current ?? "right-pound", round.index),
+        label: liveLabel(drillIdRef.current ?? "right-pound", round.index, tuningRef.current),
         hits: round.hits,
         averageMs: round.averageSplitMs(),
         bestSplitMs: round.bestSplitMs,
@@ -830,6 +868,10 @@ export default function DribbleLab({
       })),
     );
   }, [phase, zones, swapSides, mode, actualFacing]);
+
+  useEffect(() => {
+    tuningRef.current = { pounds, holdMs };
+  }, [pounds, holdMs]);
 
   useEffect(() => {
     saveTuning(tune);
@@ -1127,13 +1169,17 @@ export default function DribbleLab({
             flash: drillView?.flash ?? 0,
             swap: swapSides,
             floorHeight: heightFromCanvasY(zones.floorY, FLOOR_CANVAS),
-            hipHeight: heightFromCanvasY(zones.hipY, HIP_CANVAS),
+            hipHeight: heightFromCanvasY(zones.hipY, hipSliderRange(zones.floorY)),
             boxSize: sizeFromScale(zones.scale ?? 1),
+            drillId: drillIdRef.current,
+            pounds,
+            holdMs,
+            holdFraction: drillView && phase === "drill" ? (drillRef.current?.holdFraction ?? 0) : 0,
             bests: drillBests,
             result:
               phase === "drill-result" && drillResult
                 ? {
-                    name: DRILL_INFO[drillResult.id].name,
+                    name: summaryName(drillResult.id),
                     hits: drillResult.hits,
                     average: formatSplit(drillResult.averageMs),
                     bestSplit: formatSplit(drillResult.bestSplitMs),
@@ -1171,14 +1217,18 @@ export default function DribbleLab({
             },
             onFloorHeight: (height) => {
               setZones((current) => {
-                const next = { ...current, floorY: canvasYFromHeight(height, FLOOR_CANVAS) };
+                const floorY = canvasYFromHeight(height, FLOOR_CANVAS);
+                const next = { ...current, floorY, hipY: clampHipToFloor(floorY, current.hipY) };
                 zonesRef.current = next;
                 return next;
               });
             },
             onHipHeight: (height) => {
               setZones((current) => {
-                const next = { ...current, hipY: canvasYFromHeight(height, HIP_CANVAS) };
+                const next = {
+                  ...current,
+                  hipY: canvasYFromHeight(height, hipSliderRange(current.floorY)),
+                };
                 zonesRef.current = next;
                 return next;
               });
@@ -1189,6 +1239,14 @@ export default function DribbleLab({
                 zonesRef.current = next;
                 return next;
               });
+            },
+            onPounds: (count) => {
+              tuningRef.current = { ...tuningRef.current, pounds: count };
+              setPounds(count);
+            },
+            onHoldMs: (ms) => {
+              tuningRef.current = { ...tuningRef.current, holdMs: ms };
+              setHoldMs(ms);
             },
             onResetBoxes: () => {
               const next = resetBoxSettings();
