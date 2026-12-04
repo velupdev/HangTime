@@ -1,6 +1,11 @@
 import { describe, expect, it } from "./expect-shim.ts";
 import { hsvToRgb, ORANGE_BALL } from "./color.ts";
-import { CalibrateHold, plausibleBallPixel, sampleBallInRect } from "./calibrate.ts";
+import {
+  CalibrateHold,
+  calibrateDiameterPx,
+  plausibleBallPixel,
+  sampleBallInRect,
+} from "./calibrate.ts";
 
 const orange = hsvToRgb(ORANGE_BALL.h, ORANGE_BALL.s, ORANGE_BALL.v);
 
@@ -54,27 +59,42 @@ describe("ball calibration", () => {
     expect(dropped.push(true, 500).done).toBe(false);
   });
 
-  it("samples an orange ball and ignores a red shoe, glare, and skin", () => {
+  it("samples the ball core and ignores a red shoe or a hand around it", () => {
     expect(plausibleBallPixel(2, 0.8, 0.6)).toBe(false);
     expect(plausibleBallPixel(22, 0.8, 0.9)).toBe(true);
-    const data = blank(120, 90, [30, 32, 36]);
-    disc(data, 120, 60, 45, 16, [orange.r, orange.g, orange.b]);
-    const glare = (45 * 120 + 60) * 4;
+    const phone = calibrateDiameterPx(390, 844);
+    expect(phone).toBeGreaterThan(40);
+    expect(phone).toBeLessThan(80);
+
+    const data = blank(80, 80, [30, 32, 36]);
+    disc(data, 80, 40, 40, 16, [orange.r, orange.g, orange.b]);
+    const glare = (40 * 80 + 40) * 4;
     data[glare] = 255;
     data[glare + 1] = 255;
     data[glare + 2] = 255;
-    const skin = hsvToRgb(18, 0.4, 0.7);
-    disc(data, 120, 20, 20, 8, [skin.r, skin.g, skin.b]);
-    const sample = sampleBallInRect(data, 120, 90, { x: 20, y: 10, w: 80, h: 70 });
+    const skin = hsvToRgb(18, 0.45, 0.7);
+    for (let y = 24; y <= 56; y++) {
+      for (let x = 24; x <= 56; x++) {
+        const dx = x - 40;
+        const dy = y - 40;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < 14 * 14 || d2 > 22 * 22) continue;
+        const o = (y * 80 + x) * 4;
+        data[o] = skin.r;
+        data[o + 1] = skin.g;
+        data[o + 2] = skin.b;
+      }
+    }
+    const sample = sampleBallInRect(data, 80, 80, { x: 22, y: 22, w: 36, h: 36 });
     expect(sample).not.toBeNull();
     expect(sample?.target.h ?? 0).toBeGreaterThan(12);
     expect(sample?.target.h ?? 99).toBeLessThan(32);
+    expect(sample?.target.s ?? 0).toBeGreaterThan(0.5);
     expect(sample?.target.v ?? 1).toBeLessThan(0.97);
-    expect(sample?.area ?? 0).toBeGreaterThan(70);
 
     const red = hsvToRgb(2, 0.8, 0.55);
-    const shoes = blank(120, 90, [30, 32, 36]);
-    disc(shoes, 120, 60, 45, 16, [red.r, red.g, red.b]);
-    expect(sampleBallInRect(shoes, 120, 90, { x: 20, y: 10, w: 80, h: 70 })).toBeNull();
+    const shoes = blank(80, 80, [30, 32, 36]);
+    disc(shoes, 80, 40, 40, 16, [red.r, red.g, red.b]);
+    expect(sampleBallInRect(shoes, 80, 80, { x: 16, y: 16, w: 48, h: 48 })).toBeNull();
   });
 });

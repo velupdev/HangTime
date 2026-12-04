@@ -413,7 +413,7 @@ export class BounceCoast {
   }
 
   push(
-    ball: { x: number; y: number; r: number } | null,
+    ball: { x: number; y: number; r: number; coasting?: boolean } | null,
     now: number,
   ): {
     present: boolean;
@@ -425,31 +425,77 @@ export class BounceCoast {
       const recent = this.last != null && now - this.last.t <= this.flickerMs;
       const from = recent && this.last ? { x: this.last.x, y: this.last.y } : null;
       this.last = { x: ball.x, y: ball.y, r: ball.r, t: now };
-      return { present: true, from, to: { x: ball.x, y: ball.y }, radius: ball.r };
+      return {
+        present: !ball.coasting,
+        from,
+        to: { x: ball.x, y: ball.y },
+        radius: ball.r,
+      };
     }
     if (this.last && now - this.last.t > this.flickerMs) this.last = null;
     return { present: false, from: null, to: null, radius: 0 };
   }
 }
 
+/** A second count on the same box has to wait this long. */
+export const HIT_GAP_MS = 150;
+/** A flicker of this many outside frames does not re-arm. A clear exit does. */
+export const EXIT_FRAMES = 3;
+
 /**
- * Counts an overlap once. The ball has to leave the box before the next
- * overlap counts, so one touch cannot score twice.
+ * A target counts only when the ball enters it. A ball that is already inside
+ * when the box turns on does not count until it leaves and comes back.
  */
 export class TargetHits {
-  private armed = true;
+  private boxKey = "";
+  private armed = false;
+  private latched = false;
+  private outsideRun = 0;
+  private lastCountAt = new Map<string, number>();
 
   reset() {
-    this.armed = true;
+    this.boxKey = "";
+    this.armed = false;
+    this.latched = false;
+    this.outsideRun = 0;
+    this.lastCountAt.clear();
   }
 
-  push(overlapping: boolean): boolean {
-    if (!overlapping) {
-      this.armed = true;
+  /**
+   * `clearlyOutside` means the ball center is outside the box plus a margin.
+   * A single missed frame is not a clear exit.
+   */
+  push(overlapping: boolean, now: number, boxKey: string, clearlyOutside = false): boolean {
+    if (boxKey !== this.boxKey) {
+      this.boxKey = boxKey;
+      this.outsideRun = 0;
+      if (overlapping && !clearlyOutside) {
+        this.latched = true;
+        this.armed = false;
+      } else {
+        this.latched = false;
+        this.armed = true;
+      }
       return false;
     }
-    if (!this.armed) return false;
+    if (clearlyOutside || !overlapping) {
+      this.outsideRun += 1;
+      if (clearlyOutside || this.outsideRun >= EXIT_FRAMES) {
+        this.latched = false;
+        this.armed = true;
+      }
+      return false;
+    }
+    this.outsideRun = 0;
+    if (!this.armed || this.latched) {
+      this.latched = true;
+      return false;
+    }
+    const previous = this.lastCountAt.get(boxKey) ?? -1_000_000;
+    if (now - previous < HIT_GAP_MS) return false;
+    this.latched = true;
     this.armed = false;
+    this.lastCountAt.set(boxKey, now);
     return true;
   }
 }
@@ -529,11 +575,13 @@ export class DrillRound {
 
   /**
    * `overlapping` is whether the ball touches the current box.
-   * After a hit, the current box changes. The sensor stays closed until a
-   * later sample says the ball is outside that new box.
+   * A count is an entry: the ball was outside, then came in. A ball already
+   * sitting in a box that just became active does not count.
    */
-  update(overlapping: boolean, now: number): boolean {
-    if (!this.sensor.push(overlapping)) return false;
+  update(overlapping: boolean, now: number, clearlyOutside = false): boolean {
+    const step = this.step();
+    const boxKey = `${step.side}-${step.height}`;
+    if (!this.sensor.push(overlapping, now, boxKey, clearlyOutside)) return false;
     if (this.lastHitAt != null) {
       const split = now - this.lastHitAt;
       this.splits.push(split);

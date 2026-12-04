@@ -1,0 +1,54 @@
+/** How long a fast ball may be drawn from physics after the color match drops. */
+export const COAST_MS = 180;
+/** Pixels per frame squared, downward, in the small tracking image. */
+export const COAST_GRAVITY = 0.55;
+
+export type CoastBody = { x: number; y: number; vx: number; vy: number };
+
+/**
+ * Step a fast ball forward. Downward speed grows, and a downward hit on the
+ * floor line (the bottom of the picture) bounces back up.
+ */
+export function stepCoast(
+  body: CoastBody,
+  frames: number,
+  floorY: number,
+  gravity = COAST_GRAVITY,
+): CoastBody {
+  let { x, y, vx, vy } = body;
+  const steps = Math.max(0, Math.min(12, Math.round(frames)));
+  for (let i = 0; i < steps; i++) {
+    vy += gravity;
+    x += vx;
+    y += vy;
+    if (y >= floorY && vy > 0) {
+      y = floorY;
+      vy = -Math.abs(vy) * 0.72;
+    }
+  }
+  return { x, y, vx, vy };
+}
+
+/**
+ * During a bounce, a blob counts only if it sits on the predicted path,
+ * is about the learned ball size, and is actually moving.
+ */
+export function candidateNearCoast(input: {
+  x: number;
+  y: number;
+  radius: number;
+  motion: number;
+  predictedX: number;
+  predictedY: number;
+  protectedRadius: number;
+  gate: number;
+}): boolean {
+  const dist = Math.hypot(input.x - input.predictedX, input.y - input.predictedY);
+  if (dist > input.gate) return false;
+  if (input.motion < 0.03) return false;
+  if (input.protectedRadius > 0) {
+    const ratio = input.radius / input.protectedRadius;
+    if (ratio < 0.5 || ratio > 1.8) return false;
+  }
+  return true;
+}

@@ -133,7 +133,10 @@ export default function DribbleLab({
   const [calibrated, setCalibrated] = useState(() => loadBallProfile() != null);
   const [armTap, setArmTap] = useState(false);
   const [tune, setTune] = useState<Tuning>(loadTuning);
-  const [debug, setDebug] = useState(false);
+  const [debug, setDebug] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("debug") === "1";
+  });
   const [sound, setSound] = useState(true);
   const [hud, setHud] = useState<HudSnapshot>(EMPTY_HUD);
   const [demoTruth, setDemoTruth] = useState<number | null>(null);
@@ -227,7 +230,7 @@ export default function DribbleLab({
   const onPrimaryRef = useRef<() => void>(() => {});
   const onBallRef = useRef<
     (
-      ball: { x: number; y: number; r: number } | null,
+      ball: { x: number; y: number; r: number; coasting?: boolean } | null,
       stageW: number,
       stageH: number,
       now: number,
@@ -879,7 +882,17 @@ export default function DribbleLab({
         const coast = coastRef.current.push(ball, now);
         const swept = ballHitsTarget(coast.from, coast.to, coast.radius, rect);
         const presentInside =
-          coast.present && ball ? circleHitsRect(ball.x, ball.y, ball.r, rect) : false;
+          coast.present && ball && !ball.coasting
+            ? circleHitsRect(ball.x, ball.y, ball.r, rect)
+            : false;
+        const center = coast.to;
+        const grown = {
+          x: rect.x - rect.w * 0.15,
+          y: rect.y - rect.h * 0.15,
+          w: rect.w * 1.3,
+          h: rect.h * 1.3,
+        };
+        const clearlyOutside = center != null && !circleHitsRect(center.x, center.y, 0, grown);
         const holding = round.holding();
         const hitBox = box;
         const hitLabel = liveLabel(
@@ -887,7 +900,9 @@ export default function DribbleLab({
           round.index,
           tuningRef.current,
         );
-        scored = holding ? round.updateHold(presentInside, now) : round.update(swept, now);
+        scored = holding
+          ? round.updateHold(presentInside, now)
+          : round.update(swept || presentInside, now, clearlyOutside);
         if (scored) {
           flashRef.current += 1;
           const burstId = flashRef.current;

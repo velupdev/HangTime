@@ -1,6 +1,11 @@
 import { AxisPicker, type MotionAxis } from "./axisPicker.ts";
 import { BounceDetector, type BouncePhase } from "./bounceDetector.ts";
-import { CALIBRATE_CIRCLE, CalibrateHold, sampleBallInRect } from "./calibrate.ts";
+import {
+  CALIBRATE_CIRCLE,
+  CalibrateHold,
+  calibrateDiameterPx,
+  sampleBallInRect,
+} from "./calibrate.ts";
 import { sampleColor, toleranceFromLevel, type ColorTarget } from "./color.ts";
 import {
   coverTransform,
@@ -11,6 +16,7 @@ import {
   type BufferRotation,
   type CoverTransform,
 } from "./geometry.ts";
+import { candidateNearCoast, COAST_MS, stepCoast } from "./coast.ts";
 import { BallSizeMemory, ColorTracker, lockNeedsMotion } from "./tracker.ts";
 import type { RegionSample } from "./calibrate.ts";
 
@@ -24,6 +30,7 @@ export type HudSnapshot = {
   phase: BouncePhase;
   velocity: number;
   axis: MotionAxis;
+  coasting: boolean;
 };
 
 export const EMPTY_HUD: HudSnapshot = {
@@ -36,6 +43,7 @@ export const EMPTY_HUD: HudSnapshot = {
   phase: "seeking",
   velocity: 0,
   axis: "y",
+  coasting: false,
 };
 
 export type VisionSettings = {
@@ -90,6 +98,8 @@ export class VisionSession {
   private sizes = new BallSizeMemory();
   private recentSpeed = 0;
   private calmFrames = 0;
+  private coastUntil = 0;
+  private coasting = false;
   private calibrateHold = new CalibrateHold();
   private calibrateSpot: { x: number; y: number } | null = null;
   private lastRadius = 12;
@@ -120,7 +130,7 @@ export class VisionSession {
     onHud: (hud: HudSnapshot) => void;
     onFrame: (now: number) => void;
     onBall: (
-      ball: { x: number; y: number; r: number } | null,
+      ball: { x: number; y: number; r: number; coasting?: boolean } | null,
       stageW: number,
       stageH: number,
       now: number,
@@ -136,7 +146,7 @@ export class VisionSession {
     onHud: (hud: HudSnapshot) => void;
     onFrame: (now: number) => void;
     onBall: (
-      ball: { x: number; y: number; r: number } | null,
+      ball: { x: number; y: number; r: number; coasting?: boolean } | null,
       stageW: number,
       stageH: number,
       now: number,
@@ -198,7 +208,7 @@ export class VisionSession {
     if (stageW < 2 || stageH < 2) return;
     const transform = coverTransform(oriented.width, oriented.height, stageW, stageH);
     const mirrored = this.els.getSettings().mirrored;
-    const diameter = Math.min(stageW, stageH) * CALIBRATE_CIRCLE.radius * 2;
+    const diameter = calibrateDiameterPx(stageW, stageH);
     const cx = stageW * CALIBRATE_CIRCLE.cx;
     const cy = stageH * CALIBRATE_CIRCLE.cy;
     const box = { x: cx - diameter / 2, y: cy - diameter / 2, w: diameter, h: diameter };
@@ -274,51 +284,114 @@ export class VisionSession {
     if (settings.calibrating && !settings.counting) this.watchCalibration(image, pw, ph, now);
 
     const diag = Math.hypot(pw, ph);
-    const gate = this.prior ? Math.min(Math.max(24, this.lastRadius * 3), diag * 0.22) : 0;
     const speed = Math.hypot(this.vx, this.vy);
-    const predicted = this.prior
-      ? { x: this.prior.x + this.vx, y: this.prior.y + this.vy }
-      : null;
-    const hit = this.tracker.find(image.data, pw, ph, {
+    const fast = speed > 2.2;
+    const dropping = fast && this.vy > 0.8;
+    const coastActive = now < this.coastUntil;
+    const floorY = ph - 3;
+    const predictedBody =
+      this.prior == null
+        ? null
+        : dropping || coastActive
+          ? stepCoast({ x: this.prior.x, y: this.prior.y, vx: this.vx, vy: this.vy }, 1, floorY)
+          : {
+              x: this.prior.x + this.vx,
+              y: this.prior.y + this.vy,
+              vx: this.vx,
+              vy: this.vy,
+            };
+    const predicted = predictedBody ? { x: predictedBody.x, y: predictedBody.y } : null;
+    const gate = this.prior ? Math.min(Math.max(24, this.lastRadius * 3), diag * 0.22) : 0;
+    let hit = this.tracker.find(image.data, pw, ph, {
       target: settings.target,
       tolerance: toleranceFromLevel(settings.toleranceLevel),
-      minArea: this.sizes.area > 0 ? Math.max(30, this.sizes.area * 0.4) : 36,
+      minArea: this.sizes.area > 0 ? Math.max(30, this.sizes.area * 0.5) : 36,
       maxAreaRatio: 0.28,
       prior: predicted,
-      anchor: this.prior,
+      anchor: dropping || coastActive ? null : this.prior,
       gatePx: gate,
       areaHint: this.misses < 12 ? this.sizes.area : null,
-      blur: speed > 2.2,
-      requireMotion: lockNeedsMotion({
-        recentSpeed: this.recentSpeed,
-        calmFrames: this.calmFrames,
-      }),
+      blur: fast,
+      requireMotion:
+        dropping ||
+        coastActive ||
+        lockNeedsMotion({
+          recentSpeed: this.recentSpeed,
+          calmFrames: this.calmFrames,
+        }),
+      sizeFloor: dropping || coastActive ? 0.5 : undefined,
+      sizeCeil: dropping || coastActive ? 1.8 : undefined,
     });
+    if (
+      hit &&
+      predicted &&
+      (dropping || coastActive) &&
+      !candidateNearCoast({
+        x: hit.x,
+        y: hit.y,
+        radius: hit.radius,
+        motion: hit.motion,
+        predictedX: predicted.x,
+        predictedY: predicted.y,
+        protectedRadius: this.sizes.radius,
+        gate: Math.max(18, this.lastRadius * 2.4),
+      })
+    ) {
+      hit = null;
+    }
 
-    if (hit) {
-      if (this.prior) {
-        const dx = hit.x - this.prior.x;
-        const dy = hit.y - this.prior.y;
-        this.vx = this.vx * 0.55 + dx * 0.45;
-        this.vy = this.vy * 0.55 + dy * 0.45;
+    let coastPoint: { x: number; y: number } | null = null;
+    if (hit && this.prior) {
+      const dx = hit.x - this.prior.x;
+      const dy = hit.y - this.prior.y;
+      if (fast) {
+        this.vx = dx;
+        this.vy = dy;
+      } else {
+        this.vx = this.vx * 0.65 + dx * 0.35;
+        this.vy = this.vy * 0.65 + dy * 0.35;
       }
       this.misses = 0;
       this.prior = { x: hit.x, y: hit.y };
       this.sizes.observe(hit.area, hit.radius);
       this.lastRadius = this.sizes.radius || hit.radius;
       this.lastArea = this.sizes.area || hit.area;
+      this.coastUntil = 0;
+      this.coasting = false;
       const nextAxis = this.axisPicker.push(hit.x, hit.y);
       if (nextAxis !== this.axis) {
         this.axis = nextAxis;
         this.detector.reset();
       }
-    } else {
+    } else if (hit) {
+      this.misses = 0;
+      this.prior = { x: hit.x, y: hit.y };
+      this.sizes.observe(hit.area, hit.radius);
+      this.lastRadius = this.sizes.radius || hit.radius;
+      this.lastArea = this.sizes.area || hit.area;
+      this.coastUntil = 0;
+      this.coasting = false;
+    } else if (this.prior && (dropping || coastActive)) {
+      if (this.coastUntil < now) this.coastUntil = now + COAST_MS;
+      const stepped = stepCoast(
+        { x: this.prior.x, y: this.prior.y, vx: this.vx, vy: this.vy },
+        1,
+        floorY,
+      );
+      this.vx = stepped.vx;
+      this.vy = stepped.vy;
+      this.prior = { x: stepped.x, y: stepped.y };
+      this.coasting = true;
+      coastPoint = { x: stepped.x, y: stepped.y };
       this.misses += 1;
-      // Keep the last spot for a while so a person walking in doesn't become the ball.
+    } else {
+      this.coasting = false;
+      this.misses += 1;
       if (this.misses > 25) {
         this.prior = null;
         this.vx = 0;
         this.vy = 0;
+        this.coastUntil = 0;
       } else {
         this.vx *= 0.85;
         this.vy *= 0.85;
@@ -365,11 +438,12 @@ export class VisionSession {
       settings.mirrored,
     );
 
+    const tracked = hit ?? (coastPoint ? { x: coastPoint.x, y: coastPoint.y, radius: this.lastRadius } : null);
     let point: { x: number; y: number } | null = null;
-    if (hit) {
+    if (tracked) {
       point = sourceToDisplay(
-        (hit.x / pw) * oriented.width,
-        (hit.y / ph) * oriented.height,
+        (tracked.x / pw) * oriented.width,
+        (tracked.y / ph) * oriented.height,
         transform,
         settings.mirrored,
         stageW,
@@ -393,10 +467,13 @@ export class VisionSession {
       if (debug.spark) paintSpark(debug.spark, this.trace);
     }
 
-    const radius = hit && point ? hit.radius * (oriented.height / ph) * transform.scale : 0;
-    if (hit && point) drawReticle(ctx, point.x, point.y, radius);
+    const radius =
+      tracked && point ? tracked.radius * (oriented.height / ph) * transform.scale : 0;
+    if (tracked && point) drawReticle(ctx, point.x, point.y, radius);
     this.els.onBall(
-      hit && point ? { x: point.x, y: point.y, r: radius } : null,
+      tracked && point
+        ? { x: point.x, y: point.y, r: radius, coasting: this.coasting && !hit }
+        : null,
       stageW,
       stageH,
       now,
@@ -429,6 +506,7 @@ export class VisionSession {
         phase: sample.phase,
         velocity: sample.velocity,
         axis: this.axis,
+        coasting: this.coasting,
       });
     }
   }

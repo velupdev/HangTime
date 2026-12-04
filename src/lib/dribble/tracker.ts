@@ -12,6 +12,8 @@ export type BallHit = {
   y: number;
   radius: number;
   area: number;
+  /** 0 is still, about 1 is a cell that just changed a lot. */
+  motion: number;
 };
 
 export type HeadBox = { minX: number; minY: number; maxX: number; maxY: number };
@@ -111,6 +113,9 @@ export type TrackParams = {
    * A hold is allowed only after the speed has fallen for a few frames.
    */
   requireMotion?: boolean;
+  /** Fraction of `areaHint` kept. Defaults to the locked floor. */
+  sizeFloor?: number;
+  sizeCeil?: number;
 };
 
 /** Blobs smaller than this fraction of the learned ball are rejected, even while locked. */
@@ -358,7 +363,9 @@ export class ColorTracker {
       const fill = area / (bw * bh);
       if (fill < (locked ? 0.3 : 0.46)) continue;
       if (params.areaHint && params.areaHint > 0) {
-        if (area > params.areaHint * 2.4 || area < params.areaHint * SIZE_FLOOR) continue;
+        const floor = params.sizeFloor ?? SIZE_FLOOR;
+        const ceil = params.sizeCeil ?? 2.4;
+        if (area > params.areaHint * ceil || area < params.areaHint * floor) continue;
       }
       const cx = (this.sumX[root] ?? 0) / area;
       const cy = (this.sumY[root] ?? 0) / area;
@@ -383,7 +390,7 @@ export class ColorTracker {
       if (score > bestArea) {
         bestArea = score;
         bestRoot = root;
-        best = { x: cx, y: cy, radius: (bw + bh) / 4, area };
+        best = { x: cx, y: cy, radius: (bw + bh) / 4, area, motion };
       }
     }
 
