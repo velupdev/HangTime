@@ -1,6 +1,6 @@
 import { describe, expect, it } from "./expect-shim.ts";
 import { hsvToRgb, ORANGE_BALL, toleranceFromLevel } from "./color.ts";
-import { ColorTracker, type TrackParams } from "./tracker.ts";
+import { CALIBRATED_SIZE_FLOOR, ColorTracker, type TrackParams } from "./tracker.ts";
 
 const orange = hsvToRgb(ORANGE_BALL.h, ORANGE_BALL.s, ORANGE_BALL.v);
 
@@ -91,6 +91,48 @@ function follow(step: number, frameScale?: number) {
   });
   return misses;
 }
+
+describe("calibrated size versus the bouncing ball", () => {
+  it("keeps a smaller ball when the calibration snapshot is several times larger", () => {
+    const tracker = new ColorTracker();
+    const width = 160;
+    const height = 120;
+    const data = blank(width, height, [28, 36, 32]);
+    disc(data, width, 80, 60, 11, [orange.r, orange.g, orange.b]);
+    const first = tracker.find(data, width, height, {
+      target: ORANGE_BALL,
+      tolerance: toleranceFromLevel(0.45),
+      minArea: 20,
+      maxAreaRatio: 0.28,
+      prior: { x: 80, y: 60 },
+      gatePx: 40,
+    });
+    expect(first).not.toBeNull();
+    const calibrated = (first?.area ?? 0) * 4;
+    const loose = tracker.find(data, width, height, {
+      target: ORANGE_BALL,
+      tolerance: toleranceFromLevel(0.45),
+      minArea: Math.max(30, calibrated * CALIBRATED_SIZE_FLOOR),
+      maxAreaRatio: 0.28,
+      prior: { x: 80, y: 60 },
+      gatePx: 40,
+      areaHint: calibrated,
+      sizeFloor: CALIBRATED_SIZE_FLOOR,
+    });
+    expect(loose).not.toBeNull();
+    const strict = new ColorTracker().find(data, width, height, {
+      target: ORANGE_BALL,
+      tolerance: toleranceFromLevel(0.45),
+      minArea: Math.max(30, calibrated * 0.5),
+      maxAreaRatio: 0.28,
+      prior: { x: 80, y: 60 },
+      gatePx: 40,
+      areaHint: calibrated,
+      sizeFloor: 0.5,
+    });
+    expect(strict).toBeNull();
+  });
+});
 
 describe("ball lock through a bounce", () => {
   it("keeps the orange ball on the default frame step", () => {
