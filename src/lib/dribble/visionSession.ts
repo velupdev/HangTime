@@ -18,7 +18,7 @@ import {
 } from "./geometry.ts";
 import { candidateNearCoast, COAST_MS, stepCoast, stepCoastFor } from "./coast.ts";
 import { decayKeep, ema, frameScale, NOMINAL_FRAME_MS, sampleAlpha } from "./frameRate.ts";
-import { BallSizeMemory, ColorTracker, lockNeedsMotion } from "./tracker.ts";
+import { BallSizeMemory, CALIBRATED_SIZE_FLOOR, ColorTracker, lockNeedsMotion } from "./tracker.ts";
 import type { RegionSample } from "./calibrate.ts";
 
 export type HudSnapshot = {
@@ -75,6 +75,11 @@ export type FrameSource = {
    * The practice ball is already upright, so it passes 0.
    */
   rotation: "auto" | BufferRotation;
+  /**
+   * From requestVideoFrameCallback. Live cameras often leave `currentTime`
+   * stuck at 30Hz even when the track is 60fps, so this is what we dedupe on.
+   */
+  presentedFrames?: number;
 };
 
 type TracePoint = {
@@ -115,6 +120,9 @@ export class VisionSession {
   private axis: MotionAxis = "y";
   private trace: TracePoint[] = [];
   private lastMediaTime = -1;
+  private lastPresented = -1;
+  /** Frames since a real ball was seen. After a few, search the whole picture. */
+  private blind = 0;
   private frames = 0;
   private fpsStamp = 0;
   private fps = 0;
@@ -174,6 +182,21 @@ export class VisionSession {
     this.lastRadius = Math.max(8, sample.radius);
   }
 
+  /**
+   * A close-up calibration is often much larger than the bouncing ball.
+   * Shrink toward that ball. A normal-sized sighting uses the usual nudge,
+   * which still refuses a speck.
+   */
+  private learnHitSize(area: number, radius: number, scale: number) {
+    if (this.sizes.area > 0 && area < this.sizes.area * CALIBRATED_SIZE_FLOOR) return;
+    if (this.sizes.area > 0 && area < this.sizes.area * 0.4) {
+      this.sizes.follow(area, radius);
+      return;
+    }
+    if (scale === 1) this.sizes.observe(area, radius);
+    else this.sizes.observe(area, radius, scale);
+  }
+
   /** Drop the color lock and the in-progress bounce, but keep the score. */
   resetLock() {
     this.prior = null;
@@ -182,6 +205,7 @@ export class VisionSession {
     this.recentSpeed = 0;
     this.calmFrames = 0;
     this.misses = 0;
+    this.blind = 0;
     this.detector.reset();
   }
 
@@ -257,6 +281,8 @@ export class VisionSession {
     this.axis = "y";
     this.trace = [];
     this.lastMediaTime = -1;
+    this.lastPresented = -1;
+    this.blind = 0;
     this.lastPace = 0;
   }
 
@@ -275,7 +301,12 @@ export class VisionSession {
     if (source.width < 2 || source.height < 2) return;
 
     if (source.image instanceof HTMLVideoElement) {
-      if (source.image.currentTime === this.lastMediaTime) return;
+      if (typeof source.presentedFrames === "number") {
+        if (source.presentedFrames === this.lastPresented) return;
+        this.lastPresented = source.presentedFrames;
+      } else if (source.image.currentTime === this.lastMediaTime) {
+        return;
+      }
       this.lastMediaTime = source.image.currentTime;
     }
 
@@ -309,6 +340,16 @@ export class VisionSession {
     const dropping = fast && this.vy > 0.8;
     const coastActive = now < this.coastUntil;
     const floorY = ph - 3;
+    const floorBand = ph * 0.94;
+    if (this.prior && this.prior.y >= floorBand) {
+      this.prior = null;
+      this.vx = 0;
+      this.vy = 0;
+      this.coasting = false;
+      this.coastUntil = 0;
+      this.blind = Math.max(this.blind, 3);
+    }
+    const reacquire = this.blind >= 3;
     const predictedBody =
       this.prior == null
         ? null
@@ -334,11 +375,11 @@ export class VisionSession {
     let hit = this.tracker.find(image.data, pw, ph, {
       target: settings.target,
       tolerance: toleranceFromLevel(settings.toleranceLevel),
-      minArea: this.sizes.area > 0 ? Math.max(30, this.sizes.area * 0.5) : 36,
+      minArea: this.sizes.area > 0 ? Math.max(30, this.sizes.area * CALIBRATED_SIZE_FLOOR) : 36,
       maxAreaRatio: 0.28,
-      prior: predicted,
-      anchor: dropping || coastActive ? null : this.prior,
-      gatePx: gate,
+      prior: reacquire ? null : predicted,
+      anchor: reacquire ? null : dropping || coastActive ? null : this.prior,
+      gatePx: reacquire ? 0 : gate,
       areaHint: this.misses < 12 ? this.sizes.area : null,
       blur: fast,
       frameScale: fastClock ? scale : undefined,
@@ -349,11 +390,13 @@ export class VisionSession {
           recentSpeed: this.recentSpeed,
           calmFrames: this.calmFrames,
         }),
-      sizeFloor: dropping || coastActive ? 0.5 : undefined,
+      sizeFloor: this.sizes.area > 0 ? CALIBRATED_SIZE_FLOOR : undefined,
       sizeCeil: dropping || coastActive ? 1.8 : undefined,
     });
+    if (hit && hit.y >= floorBand) hit = null;
     if (
       hit &&
+      !reacquire &&
       predicted &&
       (dropping || coastActive) &&
       !candidateNearCoast({
@@ -392,11 +435,9 @@ export class VisionSession {
         this.vy = this.vy * 0.65 + dy * 0.35;
       }
       this.misses = 0;
+      this.blind = 0;
       this.prior = { x: hit.x, y: hit.y };
-      if (settings.learnSize) {
-        if (fastClock) this.sizes.observe(hit.area, hit.radius, scale);
-        else this.sizes.observe(hit.area, hit.radius);
-      }
+      if (settings.learnSize) this.learnHitSize(hit.area, hit.radius, fastClock ? scale : 1);
       this.lastRadius = this.sizes.radius || hit.radius;
       this.lastArea = this.sizes.area || hit.area;
       this.coastUntil = 0;
@@ -410,29 +451,38 @@ export class VisionSession {
       }
     } else if (hit) {
       this.misses = 0;
+      this.blind = 0;
       this.prior = { x: hit.x, y: hit.y };
-      if (settings.learnSize) {
-        if (fastClock) this.sizes.observe(hit.area, hit.radius, scale);
-        else this.sizes.observe(hit.area, hit.radius);
-      }
+      if (settings.learnSize) this.learnHitSize(hit.area, hit.radius, fastClock ? scale : 1);
       this.lastRadius = this.sizes.radius || hit.radius;
       this.lastArea = this.sizes.area || hit.area;
       this.coastUntil = 0;
       this.coasting = false;
-    } else if (this.prior && (dropping || coastActive)) {
+    } else if (this.prior && (dropping || coastActive) && !reacquire) {
       if (this.coastUntil < now) this.coastUntil = now + COAST_MS;
       const stepped = fastClock
         ? stepCoastFor({ x: this.prior.x, y: this.prior.y, vx: this.vx, vy: this.vy }, scale, floorY)
         : stepCoast({ x: this.prior.x, y: this.prior.y, vx: this.vx, vy: this.vy }, 1, floorY);
-      this.vx = stepped.vx;
-      this.vy = stepped.vy;
-      this.prior = { x: stepped.x, y: stepped.y };
-      this.coasting = true;
-      coastPoint = { x: stepped.x, y: stepped.y };
-      this.misses += fastClock ? scale : 1;
+      const step = fastClock ? scale : 1;
+      this.misses += step;
+      this.blind += step;
+      if (stepped.y >= floorBand) {
+        this.coasting = false;
+        this.coastUntil = 0;
+        this.vx = 0;
+        this.vy = 0;
+      } else {
+        this.vx = stepped.vx;
+        this.vy = stepped.vy;
+        this.prior = { x: stepped.x, y: stepped.y };
+        this.coasting = true;
+        coastPoint = { x: stepped.x, y: stepped.y };
+      }
     } else {
       this.coasting = false;
-      this.misses += fastClock ? scale : 1;
+      const step = fastClock ? scale : 1;
+      this.misses += step;
+      this.blind += step;
       if (this.misses > 25) {
         this.prior = null;
         this.vx = 0;

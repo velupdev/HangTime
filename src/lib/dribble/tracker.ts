@@ -126,6 +126,12 @@ export type TrackParams = {
 
 /** Blobs smaller than this fraction of the learned ball are rejected, even while locked. */
 export const SIZE_FLOOR = 0.4;
+/**
+ * A per-run calibration can see a much larger ball than the one that is
+ * bouncing. The finder may keep a blob this small, and the size memory may
+ * walk down toward it. Shoes are still blocked by the tighter 0.4 observe path.
+ */
+export const CALIBRATED_SIZE_FLOOR = 0.12;
 
 /** Speed, in process pixels per frame, that still counts as a bounce. */
 export const BOUNCE_SPEED = 2.8;
@@ -156,6 +162,22 @@ export class BallSizeMemory {
     const used = 1 - Math.pow(1 - alpha, scale);
     this.area = this.area * (1 - used) + area * used;
     this.radius = this.radius * (1 - used) + radius * used;
+  }
+
+  /**
+   * Pull a too-large calibration size toward the ball we are actually tracking.
+   * Stops at `CALIBRATED_SIZE_FLOOR` so a speck cannot replace the ball.
+   */
+  follow(area: number, radius: number) {
+    if (this.area <= 0) {
+      this.area = area;
+      this.radius = radius;
+      return;
+    }
+    if (area < this.area * CALIBRATED_SIZE_FLOOR) return;
+    const alpha = 0.15;
+    this.area = this.area * (1 - alpha) + area * alpha;
+    this.radius = this.radius * (1 - alpha) + radius * alpha;
   }
 
   reset() {

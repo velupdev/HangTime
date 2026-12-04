@@ -210,6 +210,7 @@ export default function DribbleLab({
   const armTapRef = useRef(false);
   const calibratingRef = useRef(false);
   const armStageRef = useRef<"position" | "acquire" | "countdown">("countdown");
+  const presentedRef = useRef<number | undefined>(undefined);
   const [prep, setPrep] = useState<"off" | "position" | "acquire" | "countdown">("off");
   const [armTitle, setArmTitle] = useState("");
   const [showCircle, setShowCircle] = useState(false);
@@ -910,7 +911,13 @@ export default function DribbleLab({
       }
       const video = videoRef.current;
       if (!video || video.readyState < 2 || video.videoWidth === 0) return null;
-      return { image: video, width: video.videoWidth, height: video.videoHeight, rotation: "auto" };
+      return {
+        image: video,
+        width: video.videoWidth,
+        height: video.videoHeight,
+        rotation: "auto",
+        presentedFrames: presentedRef.current,
+      };
     };
     onPrimaryRef.current = onPrimary;
     stopCameraRef.current = stopCamera;
@@ -982,14 +989,14 @@ export default function DribbleLab({
         const center = coast.to;
         const bottom = rect.y + rect.h;
         const floorEdge = bottom >= stageH * 0.96;
+        const movingDown = !coast.from || !coast.to || coast.to.y + 1 >= coast.from.y;
+        const touching = presentInside || (swept && movingDown);
         let exit: "none" | "below" | "side" | "above" = "none";
-        if (center) {
+        if (center && !touching) {
           if (center.y > bottom) exit = "below";
           else if (center.y < rect.y) exit = "above";
           else if (center.x < rect.x || center.x > rect.x + rect.w) exit = "side";
         }
-        const outside = exit !== "none";
-        const movingDown = !coast.from || !coast.to || coast.to.y + 1 >= coast.from.y;
         const holding = round.holding();
         const hitBox = box;
         const hitLabel = liveLabel(
@@ -999,13 +1006,7 @@ export default function DribbleLab({
         );
         scored = holding
           ? round.updateHold(presentInside, now)
-          : round.update(
-              (swept || presentInside) && !outside,
-              now,
-              exit,
-              floorEdge,
-              movingDown,
-            );
+          : round.update(touching, now, exit, floorEdge, movingDown);
         if (scored) {
           flashRef.current += 1;
           const burstId = flashRef.current;
@@ -1130,19 +1131,24 @@ export default function DribbleLab({
     if (screen !== "session") return;
     let raf = 0;
     let vfc = 0;
+    let frameId = 0;
     let stopped = false;
     const schedule = () => {
       if (stopped) return;
       const video = videoRef.current;
       const paced = requestedFps != null && modeRef.current === "camera";
       if (paced && video?.srcObject && typeof video.requestVideoFrameCallback === "function") {
-        vfc = video.requestVideoFrameCallback(loop);
+        vfc = video.requestVideoFrameCallback((now) => {
+          frameId += 1;
+          loop(now, frameId);
+        });
         return;
       }
-      raf = requestAnimationFrame(loop);
+      raf = requestAnimationFrame((now) => loop(now));
     };
-    const loop = (now: number) => {
+    const loop = (now: number, presentedFrames?: number) => {
       if (stopped) return;
+      presentedRef.current = presentedFrames;
       if (!sessionRef.current) {
         sessionRef.current = new VisionSession({
           getOverlay: () => overlayRef.current,
