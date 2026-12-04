@@ -65,7 +65,7 @@ export function candidateNearCoast(input: {
   if (input.motion < 0.03) return false;
   if (input.protectedRadius > 0) {
     const ratio = input.radius / input.protectedRadius;
-    if (ratio < 0.22 || ratio > 3.2) return false;
+    if (ratio < 0.5 || ratio > 1.8) return false;
   }
   return true;
 }

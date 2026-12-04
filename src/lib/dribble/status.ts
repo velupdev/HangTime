@@ -12,7 +12,7 @@ export function statusLine(input: {
   phase: SessionPhase;
   calibrating?: boolean;
 }): string {
-  if (input.calibrating) return "Stand where you'll dribble and hold the ball in the circle";
+  if (input.calibrating) return "";
   if (input.phase === "placing") return "Slide the boxes, then start";
   if (input.phase === "drill") return "Hit the yellow box";
   if (input.phase === "drill-result") return "Round over";

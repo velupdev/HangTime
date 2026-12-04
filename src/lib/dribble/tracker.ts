@@ -117,11 +117,9 @@ export type TrackParams = {
   /** Fraction of `areaHint` kept. Defaults to the locked floor. */
   sizeFloor?: number;
   sizeCeil?: number;
-  /** Fast blur may shrink or stretch the blob. Size then only rejects extremes. */
-  sizeSoft?: boolean;
   /**
-   * Tuned frames since the previous picture. Omit or pass 1 to keep the
-   * 30fps motion blend and the every-fourth-frame head scan.
+   * Set only on the `?fps=` path. When it is omitted or 1, motion and the
+   * head scan use the original per-frame step.
    */
   frameScale?: number;
 };
@@ -135,25 +133,14 @@ export const BOUNCE_SPEED = 2.8;
 export class BallSizeMemory {
   area = 0;
   radius = 0;
-  /** Size from this run's calibration. Later sightings cannot walk away from it. */
-  private pinnedArea = 0;
 
   allows(area: number): boolean {
     if (this.area <= 0) return true;
     return area >= this.area * SIZE_FLOOR;
   }
 
-  pin(area: number, radius: number) {
-    this.area = area;
-    this.radius = radius;
-    this.pinnedArea = area;
-  }
-
   /** A smaller sighting may nudge the memory. It cannot replace it in one frame. */
   observe(area: number, radius: number, scale = 1) {
-    if (this.pinnedArea > 0 && (area < this.pinnedArea * 0.4 || area > this.pinnedArea * 2.2)) {
-      return;
-    }
     if (!this.allows(area)) return;
     if (this.area <= 0) {
       this.area = area;
@@ -161,7 +148,12 @@ export class BallSizeMemory {
       return;
     }
     const alpha = area < this.area * 0.9 ? 0.05 : 0.15;
-    const used = scale === 1 ? alpha : 1 - Math.pow(1 - alpha, scale);
+    if (scale === 1) {
+      this.area = this.area * (1 - alpha) + area * alpha;
+      this.radius = this.radius * (1 - alpha) + radius * alpha;
+      return;
+    }
+    const used = 1 - Math.pow(1 - alpha, scale);
     this.area = this.area * (1 - used) + area * used;
     this.radius = this.radius * (1 - used) + radius * used;
   }
@@ -169,7 +161,6 @@ export class BallSizeMemory {
   reset() {
     this.area = 0;
     this.radius = 0;
-    this.pinnedArea = 0;
   }
 }
 
@@ -218,7 +209,8 @@ export class ColorTracker {
     this.ensure(width, height);
     const { match, dilated, labels } = this;
 
-    this.updateMotion(data, width, height, params.frameScale ?? 1);
+    const paced = params.frameScale != null && params.frameScale !== 1;
+    this.updateMotion(data, width, height, paced ? params.frameScale! : 1);
     const blur = Boolean(params.blur && params.gatePx > 0 && (params.prior || params.anchor));
     const gate2 = params.gatePx * params.gatePx;
     const nearGate = (x: number, y: number) => {
@@ -383,13 +375,10 @@ export class ColorTracker {
       } else if (aspect < 0.62 || aspect > 1.6) continue;
       const fill = area / (bw * bh);
       if (fill < (locked ? 0.3 : 0.46)) continue;
-      let sizePenalty = 1;
       if (params.areaHint && params.areaHint > 0) {
-        const ratio = area / params.areaHint;
-        const floor = params.sizeSoft ? 0.18 : (params.sizeFloor ?? SIZE_FLOOR);
-        const ceil = params.sizeSoft ? 3.5 : (params.sizeCeil ?? 2.4);
-        if (ratio < floor || ratio > ceil) continue;
-        if (params.sizeSoft && (ratio < 0.4 || ratio > 2.4)) sizePenalty = 0.4;
+        const floor = params.sizeFloor ?? SIZE_FLOOR;
+        const ceil = params.sizeCeil ?? 2.4;
+        if (area > params.areaHint * ceil || area < params.areaHint * floor) continue;
       }
       const cx = (this.sumX[root] ?? 0) / area;
       const cy = (this.sumY[root] ?? 0) / area;
@@ -399,7 +388,7 @@ export class ColorTracker {
       if (locked && !nearGate(cx, cy)) continue;
       // Prefer round blobs near the last ball, not the biggest warm patch.
       const roundness = fill * (1 - Math.min(1, Math.abs(aspect - 1)));
-      let score = roundness * Math.sqrt(area) * sizePenalty;
+      let score = roundness * Math.sqrt(area);
       const motion = this.motionAt(cx, cy, width, height);
       if (params.requireMotion && motion < 0.03) continue;
       if (params.prior && params.gatePx > 0) {
@@ -466,8 +455,7 @@ export class ColorTracker {
       const prev = this.prevLuma[i] ?? 0;
       const delta = this.seenMotion ? Math.abs(luma - prev) / 255 : 0;
       const previous = this.motion[i] ?? 0;
-      this.motion[i] =
-        scale === 1 ? previous * 0.45 + delta : blendMotion(previous, delta, scale);
+      this.motion[i] = scale === 1 ? previous * 0.45 + delta : blendMotion(previous, delta, scale);
       this.prevLuma[i] = luma;
     }
     this.seenMotion = true;

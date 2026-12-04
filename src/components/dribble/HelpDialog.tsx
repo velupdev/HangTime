@@ -5,7 +5,7 @@ const tips = [
   "Prop the phone about 6 feet away, near waist height. You should see your hips and the floor.",
   "In the mirror view, your right hand is on the right side of the screen. If a drill looks backwards, tap Swap sides.",
   "A window or a lamp is enough light. A very orange wall or floor will confuse the tracker.",
-  "When the camera starts, hold the ball in the circle until it locks. If that misses, tap the ball on the screen, or reset to the usual orange.",
+  "When you start a drill or the 30-second timer, hold the ball in the circle until it locks. If that misses, tap the ball on the screen, or reset to the usual orange.",
   "Start counting for free practice, or play the 30-second challenge. Without Plus, the best stays on this phone. With Plus, a finished round asks you to save or discard it. Stopping early keeps it off the roster. The video stays on this phone.",
   "Open Tune to see the trail, each counted bounce, and the frames per second.",
   "If a hand covers the ball, the ring disappears until orange shows again.",
