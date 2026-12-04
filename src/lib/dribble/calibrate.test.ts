@@ -63,8 +63,8 @@ describe("ball calibration", () => {
     expect(plausibleBallPixel(2, 0.8, 0.6)).toBe(false);
     expect(plausibleBallPixel(22, 0.8, 0.9)).toBe(true);
     const phone = calibrateDiameterPx(390, 844);
-    expect(phone).toBeGreaterThan(40);
-    expect(phone).toBeLessThan(80);
+    expect(phone).toBeGreaterThan(70);
+    expect(phone).toBeLessThan(120);
 
     const data = blank(80, 80, [30, 32, 36]);
     disc(data, 80, 40, 40, 16, [orange.r, orange.g, orange.b]);

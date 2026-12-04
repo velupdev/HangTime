@@ -1,5 +1,5 @@
 import { describe, expect, it } from "./expect-shim.ts";
-import { candidateNearCoast, stepCoast } from "./coast.ts";
+import { acceptCoastHandoff, candidateNearCoast, stepCoast } from "./coast.ts";
 
 describe("bounce coast", () => {
   it("carries a fast downward ball to the floor and back up", () => {
@@ -46,6 +46,39 @@ describe("bounce coast", () => {
         predictedY: 80,
         protectedRadius: 12,
         gate: 20,
+      }),
+    ).toBe(false);
+  });
+
+  it("hands the coast back to a moving ball near the floor", () => {
+    expect(
+      acceptCoastHandoff({
+        x: 40,
+        y: 92,
+        radius: 8,
+        motion: 0.08,
+        predictedX: 40,
+        predictedY: 28,
+        protectedRadius: 12,
+        gate: 24,
+        fallX: 40,
+        fallY: 30,
+        floorY: 100,
+      }),
+    ).toBe(true);
+    expect(
+      acceptCoastHandoff({
+        x: 40,
+        y: 92,
+        radius: 12,
+        motion: 0,
+        predictedX: 40,
+        predictedY: 90,
+        protectedRadius: 12,
+        gate: 24,
+        fallX: 40,
+        fallY: 30,
+        floorY: 100,
       }),
     ).toBe(false);
   });

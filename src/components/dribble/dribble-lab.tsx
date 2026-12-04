@@ -309,12 +309,11 @@ export default function DribbleLab({
     sessionRef.current?.rememberBall(saved);
     if (sample.cx != null && sample.cy != null) sessionRef.current?.lockAt(sample.cx, sample.cy);
     closeCalibrate();
-    if (!announce) return;
     setBallReady(true);
     window.clearTimeout(readyTimer.current);
-    readyTimer.current = window.setTimeout(() => setBallReady(false), 1000);
-    if (soundRef.current) playHit();
-    note("Ball set");
+    readyTimer.current = window.setTimeout(() => setBallReady(false), 900);
+    if (announce && soundRef.current) playHit();
+    if (announce) note("Ball set");
   }
 
   function note(message: string | null) {
@@ -970,6 +969,7 @@ export default function DribbleLab({
           else if (center.x < rect.x || center.x > rect.x + rect.w) exit = "side";
         }
         const outside = exit !== "none";
+        const movingDown = !coast.from || !coast.to || coast.to.y + 1 >= coast.from.y;
         const holding = round.holding();
         const hitBox = box;
         const hitLabel = liveLabel(
@@ -979,7 +979,13 @@ export default function DribbleLab({
         );
         scored = holding
           ? round.updateHold(presentInside, now)
-          : round.update((swept || presentInside) && !outside, now, exit, floorEdge);
+          : round.update(
+              (swept || presentInside) && !outside,
+              now,
+              exit,
+              floorEdge,
+              movingDown,
+            );
         if (scored) {
           flashRef.current += 1;
           const burstId = flashRef.current;

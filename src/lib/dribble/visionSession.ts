@@ -6,7 +6,7 @@ import {
   calibrateDiameterPx,
   sampleBallInRect,
 } from "./calibrate.ts";
-import { sampleColor, toleranceFromLevel, type ColorTarget } from "./color.ts";
+import { adaptBallColor, sampleColor, toleranceFromLevel, type ColorTarget } from "./color.ts";
 import {
   coverTransform,
   displayToSource,
@@ -16,7 +16,7 @@ import {
   type BufferRotation,
   type CoverTransform,
 } from "./geometry.ts";
-import { candidateNearCoast, COAST_MS, stepCoast } from "./coast.ts";
+import { acceptCoastHandoff, COAST_MS, stepCoast } from "./coast.ts";
 import { BallSizeMemory, ColorTracker, lockNeedsMotion } from "./tracker.ts";
 import type { RegionSample } from "./calibrate.ts";
 
@@ -102,7 +102,9 @@ export class VisionSession {
   private calmFrames = 0;
   private coastUntil = 0;
   private coasting = false;
+  private anchorColor: ColorTarget | null = null;
   private frozen: ColorTarget | null = null;
+  private fallFrom: { x: number; y: number } | null = null;
   private calibrateHold = new CalibrateHold();
   private calibrateSpot: { x: number; y: number } | null = null;
   private lastRadius = 12;
@@ -166,6 +168,7 @@ export class VisionSession {
     this.lastArea = sample.area;
     this.lastRadius = Math.max(8, sample.radius);
     if (sample.h != null && sample.s != null && sample.v != null) {
+      this.anchorColor = { h: sample.h, s: sample.s, v: sample.v };
       this.frozen = { h: sample.h, s: sample.s, v: sample.v };
     }
   }
@@ -184,6 +187,7 @@ export class VisionSession {
   /** Drop the learned size. Used when the player resets to the default orange ball. */
   forgetBall() {
     this.sizes.reset();
+    this.anchorColor = null;
     this.frozen = null;
     this.lastArea = 0;
   }
@@ -307,14 +311,23 @@ export class VisionSession {
               vy: this.vy,
             };
     const predicted = predictedBody ? { x: predictedBody.x, y: predictedBody.y } : null;
-    const gate = this.prior ? Math.min(Math.max(24, this.lastRadius * 3), diag * 0.22) : 0;
+    const recovering = coastActive && this.prior != null;
+    const fallX = this.fallFrom?.x ?? predicted?.x ?? this.prior?.x ?? 0;
+    const gate = this.prior
+      ? Math.min(
+          Math.max(24, this.lastRadius * (recovering ? 8 : 3)),
+          diag * (recovering ? 0.55 : 0.22),
+        )
+      : 0;
     let hit = this.tracker.find(image.data, pw, ph, {
       target: this.frozen ?? settings.target,
       tolerance: toleranceFromLevel(settings.toleranceLevel),
-      minArea: this.sizes.area > 0 ? Math.max(30, this.sizes.area * 0.5) : 36,
+      minArea: this.sizes.area > 0 ? Math.max(24, this.sizes.area * (fast ? 0.2 : 0.4)) : 36,
       maxAreaRatio: 0.28,
-      prior: predicted,
-      anchor: dropping || coastActive ? null : this.prior,
+      prior: recovering ? { x: fallX, y: floorY } : predicted,
+      anchor: recovering
+        ? { x: fallX, y: this.fallFrom?.y ?? this.prior?.y ?? floorY }
+        : this.prior,
       gatePx: gate,
       areaHint: this.misses < 12 ? this.sizes.area : null,
       blur: fast,
@@ -325,14 +338,15 @@ export class VisionSession {
           recentSpeed: this.recentSpeed,
           calmFrames: this.calmFrames,
         }),
-      sizeFloor: dropping || coastActive ? 0.5 : undefined,
-      sizeCeil: dropping || coastActive ? 1.8 : undefined,
+      sizeSoft: fast,
     });
+    const fall = this.fallFrom ?? this.prior;
     if (
       hit &&
       predicted &&
+      fall &&
       (dropping || coastActive) &&
-      !candidateNearCoast({
+      !acceptCoastHandoff({
         x: hit.x,
         y: hit.y,
         radius: hit.radius,
@@ -340,7 +354,10 @@ export class VisionSession {
         predictedX: predicted.x,
         predictedY: predicted.y,
         protectedRadius: this.sizes.radius,
-        gate: Math.max(18, this.lastRadius * 2.4),
+        gate: Math.max(22, this.lastRadius * 3),
+        fallX: fall.x,
+        fallY: fall.y,
+        floorY,
       })
     ) {
       hit = null;
@@ -364,6 +381,18 @@ export class VisionSession {
       this.lastArea = this.sizes.area || hit.area;
       this.coastUntil = 0;
       this.coasting = false;
+      this.fallFrom = null;
+      if (settings.learnSize && this.anchorColor && this.frozen && fast) {
+        const seen = sampleColor(
+          image.data,
+          pw,
+          ph,
+          hit.x,
+          hit.y,
+          Math.max(3, hit.radius * 0.45),
+        );
+        if (seen) this.frozen = adaptBallColor(this.anchorColor, this.frozen, seen, true);
+      }
       const nextAxis = this.axisPicker.push(hit.x, hit.y);
       if (nextAxis !== this.axis) {
         this.axis = nextAxis;
@@ -377,7 +406,9 @@ export class VisionSession {
       this.lastArea = this.sizes.area || hit.area;
       this.coastUntil = 0;
       this.coasting = false;
+      this.fallFrom = null;
     } else if (this.prior && (dropping || coastActive)) {
+      if (!this.fallFrom) this.fallFrom = { x: this.prior.x, y: this.prior.y };
       if (this.coastUntil < now) this.coastUntil = now + COAST_MS;
       const stepped = stepCoast(
         { x: this.prior.x, y: this.prior.y, vx: this.vx, vy: this.vy },
@@ -392,6 +423,7 @@ export class VisionSession {
       this.misses += 1;
     } else {
       this.coasting = false;
+      this.fallFrom = null;
       this.misses += 1;
       if (this.misses > 25) {
         this.prior = null;

@@ -299,10 +299,15 @@ function SessionChrome({
           </p>
         </div>
       ) : null}
-      {ballReady && !calibrating ? (
-        <p className="pointer-events-none absolute left-1/2 top-[46%] z-20 -translate-x-1/2 font-display text-6xl text-mint drop-shadow-[0_6px_0_rgba(0,0,0,0.45)]">
-          Ball set
-        </p>
+      {ballReady ? (
+        <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-[#39e07a]">
+          <p
+            className="font-display text-7xl leading-none font-extrabold text-white sm:text-8xl"
+            style={{ textShadow: "0 6px 0 #145c28" }}
+          >
+            LOCKED
+          </p>
+        </div>
       ) : null}
       {calibrating || showCircle ? (
         <div className="pointer-events-none absolute inset-0 z-20">
@@ -316,25 +321,27 @@ function SessionChrome({
             }}
           >
             <svg viewBox="0 0 100 100" className="h-full w-full">
-              <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="3" />
+              <circle cx="50" cy="50" r="40" fill="none" stroke="#111" strokeWidth="18" />
+              <circle cx="50" cy="50" r="40" fill="none" stroke="#fff" strokeWidth="10" />
               <circle
                 cx="50"
                 cy="50"
-                r="46"
+                r="40"
                 fill="none"
-                stroke="#e7ff6a"
-                strokeWidth="4"
+                stroke="#39e07a"
+                strokeWidth="10"
                 strokeLinecap="round"
-                strokeDasharray={`${Math.max(0, Math.min(1, calProgress)) * 289} 289`}
+                strokeDasharray={`${Math.max(0, Math.min(1, calProgress)) * 251} 251`}
                 transform="rotate(-90 50 50)"
               />
             </svg>
           </div>
-          {calibrating || ballReady ? (
-            <p className="absolute inset-x-4 top-[72%] text-center text-sm font-bold text-paper drop-shadow-[0_2px_0_rgba(0,0,0,0.65)]">
-              {ballReady ? "Ball set" : "Stand where you'll dribble and hold the ball in the circle"}
-            </p>
-          ) : null}
+          <p
+            className="absolute inset-x-3 top-[68%] text-center font-display text-4xl leading-tight font-extrabold tracking-wide text-white uppercase"
+            style={{ textShadow: "0 3px 0 #111, 0 0 10px #111" }}
+          >
+            Hold the ball in the circle
+          </p>
           <div className="pointer-events-auto absolute inset-x-0 top-[84%] flex justify-center gap-2 px-4">
             <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onRetapColor}>
               Tap the ball instead

@@ -24,11 +24,11 @@ export function ballWidthFraction(
   return angle / fov;
 }
 
-/** Circle diameter in stage pixels, clamped so it stays a target and not a doorway. */
+/** Circle diameter in stage pixels. A bit larger than the ball, still easy to see. */
 export function calibrateDiameterPx(stageW: number, stageH: number): number {
-  const raw = stageW * ballWidthFraction();
-  const minPx = 44;
-  const maxPx = Math.min(stageW, stageH) * 0.2;
+  const raw = stageW * ballWidthFraction() * 1.45;
+  const minPx = 72;
+  const maxPx = Math.min(stageW, stageH) * 0.3;
   return Math.min(maxPx, Math.max(minPx, raw));
 }
 

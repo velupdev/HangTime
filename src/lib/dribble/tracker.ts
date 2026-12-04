@@ -116,6 +116,8 @@ export type TrackParams = {
   /** Fraction of `areaHint` kept. Defaults to the locked floor. */
   sizeFloor?: number;
   sizeCeil?: number;
+  /** Fast blur may shrink or stretch the blob. Size then only rejects extremes. */
+  sizeSoft?: boolean;
 };
 
 /** Blobs smaller than this fraction of the learned ball are rejected, even while locked. */
@@ -143,7 +145,7 @@ export class BallSizeMemory {
 
   /** A smaller sighting may nudge the memory. It cannot replace it in one frame. */
   observe(area: number, radius: number) {
-    if (this.pinnedArea > 0 && (area < this.pinnedArea * 0.85 || area > this.pinnedArea * 1.15)) {
+    if (this.pinnedArea > 0 && (area < this.pinnedArea * 0.4 || area > this.pinnedArea * 2.2)) {
       return;
     }
     if (!this.allows(area)) return;
@@ -374,10 +376,13 @@ export class ColorTracker {
       } else if (aspect < 0.62 || aspect > 1.6) continue;
       const fill = area / (bw * bh);
       if (fill < (locked ? 0.3 : 0.46)) continue;
+      let sizePenalty = 1;
       if (params.areaHint && params.areaHint > 0) {
-        const floor = params.sizeFloor ?? SIZE_FLOOR;
-        const ceil = params.sizeCeil ?? 2.4;
-        if (area > params.areaHint * ceil || area < params.areaHint * floor) continue;
+        const ratio = area / params.areaHint;
+        const floor = params.sizeSoft ? 0.18 : (params.sizeFloor ?? SIZE_FLOOR);
+        const ceil = params.sizeSoft ? 3.5 : (params.sizeCeil ?? 2.4);
+        if (ratio < floor || ratio > ceil) continue;
+        if (params.sizeSoft && (ratio < 0.4 || ratio > 2.4)) sizePenalty = 0.4;
       }
       const cx = (this.sumX[root] ?? 0) / area;
       const cy = (this.sumY[root] ?? 0) / area;
@@ -387,7 +392,7 @@ export class ColorTracker {
       if (locked && !nearGate(cx, cy)) continue;
       // Prefer round blobs near the last ball, not the biggest warm patch.
       const roundness = fill * (1 - Math.min(1, Math.abs(aspect - 1)));
-      let score = roundness * Math.sqrt(area);
+      let score = roundness * Math.sqrt(area) * sizePenalty;
       const motion = this.motionAt(cx, cy, width, height);
       if (params.requireMotion && motion < 0.03) continue;
       if (params.prior && params.gatePx > 0) {
