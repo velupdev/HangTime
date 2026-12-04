@@ -2,12 +2,13 @@ import { describe, expect, it } from "./expect-shim.ts";
 import {
   hsvToRgb,
   matchesRgb,
+  MAX_HUE_TOLERANCE,
   ORANGE_BALL,
   sampleColor,
   sampleIsSkin,
   toleranceFromLevel,
 } from "./color.ts";
-import { ColorTracker, type TrackParams } from "./tracker.ts";
+import { BallSizeMemory, ColorTracker, type TrackParams } from "./tracker.ts";
 
 const orange = hsvToRgb(ORANGE_BALL.h, ORANGE_BALL.s, ORANGE_BALL.v);
 
@@ -237,5 +238,115 @@ describe("ColorTracker", () => {
     );
     expect(rebound).not.toBeNull();
     expect(rebound?.y ?? 0).toBeLessThan(60);
+  });
+
+  it("keeps hue inside 10 degrees even on the loosest color match", () => {
+    expect(toleranceFromLevel(1).hue).toBeLessThan(10);
+    expect(toleranceFromLevel(1).hue).toBeLessThanOrEqual(MAX_HUE_TOLERANCE);
+    const red = hsvToRgb(2, 0.8, 0.6);
+    expect(matchesRgb(red.r, red.g, red.b, ORANGE_BALL, toleranceFromLevel(1), true)).toBe(false);
+  });
+
+  it("does not let a stationary red shoe steal a moving ball", () => {
+    const shoe = hsvToRgb(2, 0.82, 0.58);
+    const tracker = new ColorTracker();
+    const paint = (bx: number, by: number) => {
+      const data = blank(160, 120, [36, 48, 56]);
+      disc(data, 160, bx, by, 14, [orange.r, orange.g, orange.b]);
+      disc(data, 160, 118, 102, 13, [shoe.r, shoe.g, shoe.b]);
+      return data;
+    };
+    const first = tracker.find(paint(36, 48), 160, 120, params({ prior: { x: 36, y: 48 }, gatePx: 70 }));
+    expect(first).not.toBeNull();
+    const hit = tracker.find(
+      paint(72, 80),
+      160,
+      120,
+      params({
+        prior: { x: 50, y: 62 },
+        anchor: { x: 36, y: 48 },
+        gatePx: 80,
+        requireMotion: true,
+        areaHint: first?.area ?? 400,
+      }),
+    );
+    expect(hit).not.toBeNull();
+    expect(Math.hypot((hit?.x ?? 0) - 72, (hit?.y ?? 0) - 80)).toBeLessThan(18);
+  });
+
+  it("rejects a still blob while the ball is in a bounce", () => {
+    const tracker = new ColorTracker();
+    const data = blank(160, 120, [36, 48, 56]);
+    disc(data, 160, 40, 96, 12, [orange.r, orange.g, orange.b]);
+    tracker.find(data, 160, 120, params());
+    const still = tracker.find(
+      data,
+      160,
+      120,
+      params({ prior: { x: 40, y: 96 }, gatePx: 36, requireMotion: true }),
+    );
+    expect(still).toBeNull();
+  });
+
+  it("keeps a hand-covered half ball and refuses a much smaller blob", () => {
+    const full = blank(160, 120, [36, 48, 56]);
+    disc(full, 160, 80, 60, 16, [orange.r, orange.g, orange.b]);
+    const whole = new ColorTracker().find(full, 160, 120, params());
+    expect(whole).not.toBeNull();
+    const half = blank(160, 120, [36, 48, 56]);
+    const radius = 16;
+    for (let y = 60; y <= 60 + radius; y++) {
+      for (let x = 80 - radius; x <= 80 + radius; x++) {
+        const dx = x - 80;
+        const dy = y - 60;
+        if (dx * dx + dy * dy > radius * radius) continue;
+        const o = (y * 160 + x) * 4;
+        half[o] = orange.r;
+        half[o + 1] = orange.g;
+        half[o + 2] = orange.b;
+      }
+    }
+    const covered = new ColorTracker().find(
+      half,
+      160,
+      120,
+      params({ prior: { x: 80, y: 68 }, gatePx: 40, areaHint: whole?.area ?? 0 }),
+    );
+    expect(covered).not.toBeNull();
+    expect(covered?.y ?? 0).toBeGreaterThan(60);
+
+    const speck = blank(160, 120, [36, 48, 56]);
+    disc(speck, 160, 80, 68, 5, [orange.r, orange.g, orange.b]);
+    const tiny = new ColorTracker().find(
+      speck,
+      160,
+      120,
+      params({ prior: { x: 80, y: 68 }, gatePx: 30, areaHint: whole?.area ?? 400 }),
+    );
+    expect(tiny).toBeNull();
+  });
+
+  it("does not let a smaller blob replace the protected size", () => {
+    const memory = new BallSizeMemory();
+    memory.observe(400, 12);
+    expect(memory.allows(150)).toBe(false);
+    memory.observe(150, 6);
+    expect(memory.area).toBe(400);
+    memory.observe(250, 10);
+    expect(memory.area).toBeGreaterThan(370);
+    expect(memory.area).toBeLessThan(400);
+  });
+
+  it("scans for a head every fourth frame", () => {
+    const tracker = new ColorTracker();
+    const data = blank(96, 72, [36, 48, 56]);
+    disc(data, 96, 40, 36, 10, [orange.r, orange.g, orange.b]);
+    const started = performance.now();
+    for (let i = 0; i < 8; i++) tracker.find(data, 96, 72, params());
+    const elapsed = performance.now() - started;
+    expect(tracker.headScans).toBe(2);
+    console.log(
+      `color tracker ${elapsed.toFixed(2)} ms for 8 frames on 96x72 (${(elapsed / 8).toFixed(2)} ms/frame), head scans ${tracker.headScans}`,
+    );
   });
 });

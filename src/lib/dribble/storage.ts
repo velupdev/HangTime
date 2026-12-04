@@ -12,12 +12,24 @@ const BEST_KEY = "dribble-lab.best.v1";
 const TUNE_KEY = "dribble-lab.tune.v1";
 const DRILL_KEY = "dribble-lab.drills.v1";
 const BOX_KEY = "dribble-lab.boxes.v1";
+const BALL_KEY = "dribble-lab.ball.v1";
 
 export type BoxSettings = { floorY: number; hipY: number; scale: number };
 
 type KeyValueStore = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
+};
+
+/** Color and size learned by holding the ball in the calibrate circle. */
+export type BallProfile = {
+  h: number;
+  s: number;
+  v: number;
+  area: number;
+  radius: number;
+  hueSpread: number;
 };
 
 export function defaultBoxSettings(): BoxSettings {
@@ -67,6 +79,62 @@ export function resetBoxSettings(store?: KeyValueStore): BoxSettings {
   return saveBoxSettings(defaultBoxSettings(), store);
 }
 
+export function loadBallProfile(store?: KeyValueStore): BallProfile | null {
+  const box = activeStore(store);
+  if (!box) return null;
+  try {
+    const raw = box.getItem(BALL_KEY);
+    if (!raw) return null;
+    return parseBallProfile(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export function saveBallProfile(profile: BallProfile, store?: KeyValueStore): BallProfile {
+  const next = {
+    h: numberIn(profile.h, 0, 360, 22),
+    s: numberIn(profile.s, 0, 1, 0.8),
+    v: numberIn(profile.v, 0, 1, 0.9),
+    area: numberIn(profile.area, 40, 20000, 400),
+    radius: numberIn(profile.radius, 4, 80, 14),
+    hueSpread: numberIn(profile.hueSpread, 0, 9, 4),
+  };
+  const box = activeStore(store);
+  try {
+    box?.setItem(BALL_KEY, JSON.stringify(next));
+  } catch {
+    // Private mode can throw. The session still uses the values in memory.
+  }
+  return next;
+}
+
+export function clearBallProfile(store?: KeyValueStore) {
+  const box = activeStore(store);
+  try {
+    box?.removeItem?.(BALL_KEY);
+  } catch {
+    // Ignore a store that refuses deletes.
+  }
+}
+
+function parseBallProfile(value: unknown): BallProfile | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Partial<BallProfile>;
+  if (typeof row.h !== "number" || typeof row.area !== "number") return null;
+  return saveBallProfile(
+    {
+      h: row.h,
+      s: typeof row.s === "number" ? row.s : 0.8,
+      v: typeof row.v === "number" ? row.v : 0.9,
+      area: row.area,
+      radius: typeof row.radius === "number" ? row.radius : 14,
+      hueSpread: typeof row.hueSpread === "number" ? row.hueSpread : 4,
+    },
+    { getItem: () => null, setItem: () => {} },
+  );
+}
+
 /** The counter Reset clears the score. The saved box calibration stays. */
 export function resetCountKeepingBoxes<T>(session: { count: number; boxes: T }): {
   count: number;
@@ -90,7 +158,7 @@ function activeStore(store?: KeyValueStore): KeyValueStore | null {
 }
 
 export const DEFAULT_TUNING: Tuning = {
-  tolerance: 0.62,
+  tolerance: 0.45,
   amplitude: 14,
   cooldown: 220,
 };

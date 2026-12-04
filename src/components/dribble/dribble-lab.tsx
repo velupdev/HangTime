@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { HelpDialog } from "@/components/dribble/HelpDialog";
 import { HomeScreen } from "@/components/dribble/HomeScreen";
 import { SessionChrome } from "@/components/dribble/SessionChrome";
-import { playBounce, playHit, playStall, primeAudio } from "@/lib/dribble/beep";
+import { playBounce, playCountTick, playHit, playStall, primeAudio } from "@/lib/dribble/beep";
 import { ARM_MS, CHALLENGE_MS, armLabel, challengeSecondsLeft } from "@/lib/dribble/challenge";
 import { openCamera, stopStream, type Facing } from "@/lib/dribble/camera";
 import { cssColor, ORANGE_BALL, sampleIsSkin, type ColorTarget } from "@/lib/dribble/color";
@@ -49,11 +49,14 @@ import {
 import { saveDribbleSession } from "@/lib/dribble/server";
 import {
   isBetterScore,
+  clearBallProfile,
+  loadBallProfile,
   loadBest,
   loadBoxSettings,
   loadTuning,
   resetBoxSettings,
   resetCountKeepingBoxes,
+  saveBallProfile,
   saveBest,
   saveBoxSettings,
   saveTuning,
@@ -122,8 +125,11 @@ export default function DribbleLab({
   const [finalScore, setFinalScore] = useState(0);
   const [improved, setImproved] = useState(false);
   const [previousBest, setPreviousBest] = useState<number | null>(null);
-  const [target, setTarget] = useState<ColorTarget>(ORANGE_BALL);
-  const [calibrated, setCalibrated] = useState(false);
+  const [target, setTarget] = useState<ColorTarget>(() => {
+    const saved = loadBallProfile();
+    return saved ? { h: saved.h, s: saved.s, v: saved.v } : ORANGE_BALL;
+  });
+  const [calibrated, setCalibrated] = useState(() => loadBallProfile() != null);
   const [armTap, setArmTap] = useState(false);
   const [tune, setTune] = useState<Tuning>(loadTuning);
   const [debug, setDebug] = useState(false);
@@ -132,7 +138,9 @@ export default function DribbleLab({
   const [demoTruth, setDemoTruth] = useState<number | null>(null);
   const [truthBase, setTruthBase] = useState(0);
   const [tapMessage, setTapMessage] = useState<string | null>(null);
-  const [colorOpen, setColorOpen] = useState(false);
+  const [calibrating, setCalibrating] = useState(false);
+  const [calProgress, setCalProgress] = useState(0);
+  const [ballReady, setBallReady] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [drillOpen, setDrillOpen] = useState(false);
   const [swapSides, setSwapSides] = useState(false);
@@ -187,6 +195,9 @@ export default function DribbleLab({
   const modeRef = useRef<SessionMode>("camera");
   const screenRef = useRef<"home" | "session">("home");
   const armTapRef = useRef(false);
+  const calibratingRef = useRef(false);
+  const ballProfileRef = useRef(loadBallProfile());
+  const readyTimer = useRef(0);
   const soundRef = useRef(true);
   const armStartRef = useRef(0);
   const armTextRef = useRef("3");
@@ -203,6 +214,7 @@ export default function DribbleLab({
     counting: false,
     debug: false,
     mirrored: false,
+    calibrating: false,
   });
   const readSourceRef = useRef<() => Parameters<VisionSession["tick"]>[1]>(() => null);
   const onFrameRef = useRef<(now: number) => void>(() => {});
@@ -239,6 +251,53 @@ export default function DribbleLab({
   function setRoundKind(kind: "challenge" | "drill") {
     roundKindRef.current = kind;
     setRoundKindState(kind);
+  }
+
+  function closeCalibrate() {
+    calibratingRef.current = false;
+    settingsRef.current.calibrating = false;
+    setCalibrating(false);
+  }
+
+  function openCalibrate() {
+    calibratingRef.current = true;
+    settingsRef.current.calibrating = true;
+    setCalibrating(true);
+    setCalProgress(0);
+    setBallReady(false);
+    setArmTap(false);
+    armTapRef.current = false;
+  }
+
+  function applyBall(sample: {
+    h: number;
+    s: number;
+    v: number;
+    area: number;
+    radius: number;
+    hueSpread: number;
+    cx?: number;
+    cy?: number;
+  }) {
+    const saved = saveBallProfile({
+      h: sample.h,
+      s: sample.s,
+      v: sample.v,
+      area: sample.area,
+      radius: sample.radius,
+      hueSpread: sample.hueSpread,
+    });
+    ballProfileRef.current = saved;
+    setTarget({ h: saved.h, s: saved.s, v: saved.v });
+    setCalibrated(true);
+    sessionRef.current?.rememberBall(saved);
+    if (sample.cx != null && sample.cy != null) sessionRef.current?.lockAt(sample.cx, sample.cy);
+    closeCalibrate();
+    setBallReady(true);
+    window.clearTimeout(readyTimer.current);
+    readyTimer.current = window.setTimeout(() => setBallReady(false), 1000);
+    if (soundRef.current) playHit();
+    note("Ball set");
   }
 
   function note(message: string | null) {
@@ -503,6 +562,7 @@ export default function DribbleLab({
     setSaveNote(null);
     setDrillOpen(false);
     setRunning(false);
+    closeCalibrate();
     phaseRef.current = "placing";
     setPhase("placing");
   }
@@ -518,6 +578,8 @@ export default function DribbleLab({
     setArmText("3");
     showGoRef.current = false;
     setShowGo(false);
+    closeCalibrate();
+    if (soundRef.current) playCountTick("3");
     phaseRef.current = "arming";
     setPhase("arming");
     publishDrill(false);
@@ -534,6 +596,7 @@ export default function DribbleLab({
   function startFree() {
     if (!sourceReady) return;
     primeAudio();
+    closeCalibrate();
     sessionRef.current?.resetLock();
     setRunning(true);
     phaseRef.current = "free";
@@ -559,6 +622,8 @@ export default function DribbleLab({
     setArmText("3");
     showGoRef.current = false;
     setShowGo(false);
+    closeCalibrate();
+    if (soundRef.current) playCountTick("3");
     phaseRef.current = "arming";
     setPhase("arming");
     sessionRef.current?.resetLock();
@@ -647,11 +712,8 @@ export default function DribbleLab({
       setFellBack(opened.fellBack);
       setCameraState("on");
       sessionRef.current?.resetMotion();
-      if (options?.armColor !== false) {
-        setColorOpen(false);
-        setArmTap(true);
-        armTapRef.current = true;
-      }
+      if (ballProfileRef.current) sessionRef.current?.rememberBall(ballProfileRef.current);
+      if (options?.armColor !== false) openCalibrate();
     } catch (err) {
       if (gen !== cameraGen.current) return;
       setCameraState("error");
@@ -671,7 +733,7 @@ export default function DribbleLab({
     setScreen("session");
     screenRef.current = "session";
     setCameraError(null);
-    setColorOpen(false);
+    closeCalibrate();
     setArmTap(false);
     armTapRef.current = false;
     sessionRef.current?.resetMotion();
@@ -694,7 +756,12 @@ export default function DribbleLab({
 
   function onStagePointer(event: ReactPointerEvent<HTMLDivElement>) {
     if (screenRef.current !== "session") return;
-    if (!tapSamplesColor({ armTap: armTapRef.current, phase: phaseRef.current })) return;
+    if (!tapSamplesColor({
+      armTap: armTapRef.current,
+      phase: phaseRef.current,
+      calibrating: calibratingRef.current,
+    }))
+      return;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
@@ -709,7 +776,7 @@ export default function DribbleLab({
       return;
     }
     const picked = acceptColorSample(
-      { target, calibrated, armTap: true, sheetOpen: colorOpen },
+      { target, calibrated, armTap: true, sheetOpen: false },
       sample.color,
     );
     setTarget(picked.target);
@@ -737,6 +804,7 @@ export default function DribbleLab({
       counting,
       debug,
       mirrored: mode === "demo" || actualFacing === "user",
+      calibrating: calibratingRef.current,
     };
     swapRef.current = swapSides;
     zonesRef.current = zones;
@@ -765,6 +833,7 @@ export default function DribbleLab({
         if (label !== armTextRef.current) {
           armTextRef.current = label;
           setArmText(label);
+          if (soundRef.current && label !== "3") playCountTick(label);
         }
         if (elapsed >= ARM_MS) beginChallenge(now);
         return;
@@ -939,11 +1008,15 @@ export default function DribbleLab({
           onFrame: (nowFrame) => onFrameRef.current(nowFrame),
           onBall: (ball, stageW, stageH, nowFrame) =>
             onBallRef.current(ball, stageW, stageH, nowFrame),
-          onAdaptColor: (color) => {
-            setTarget(color);
-            setCalibrated(true);
+          onCalibrate: (update) => {
+            if (update.sample) {
+              applyBall({ ...update.sample.target, ...update.sample });
+              return;
+            }
+            setCalProgress(update.progress);
           },
         });
+        if (ballProfileRef.current) sessionRef.current.rememberBall(ballProfileRef.current);
       }
       sessionRef.current.tick(now, readSourceRef.current());
       raf = requestAnimationFrame(loop);
@@ -1048,7 +1121,9 @@ export default function DribbleLab({
           }
           tapMessage={tapMessage}
           sourceReady={sourceReady}
-          colorOpen={colorOpen}
+          calibrating={calibrating}
+          calProgress={calProgress}
+          ballReady={ballReady}
           maskRef={maskRef}
           sparkRef={sparkRef}
           onHome={goHome}
@@ -1084,22 +1159,11 @@ export default function DribbleLab({
             })
           }
           onToggleColor={() => {
-            setColorOpen((open) => {
-              const next = !open;
-              if (next) {
-                setDebug(false);
-                setArmTap(true);
-                armTapRef.current = true;
-              }
-              return next;
-            });
+            setDebug(false);
+            openCalibrate();
           }}
           onToggleDebug={() => {
-            setDebug((open) => {
-              const next = !open;
-              if (next) setColorOpen(false);
-              return next;
-            });
+            setDebug((open) => !open);
           }}
           onToggleSound={() => {
             setSound((value) => !value);
@@ -1116,11 +1180,11 @@ export default function DribbleLab({
               target,
               calibrated,
               armTap,
-              sheetOpen: colorOpen,
+              sheetOpen: false,
             });
             setArmTap(next.armTap);
             armTapRef.current = next.armTap;
-            setColorOpen(next.sheetOpen);
+            closeCalibrate();
             sessionRef.current?.resetLock();
             note(RETAP_PROMPT);
           }}
@@ -1129,19 +1193,18 @@ export default function DribbleLab({
               target,
               calibrated,
               armTap,
-              sheetOpen: colorOpen,
+              sheetOpen: false,
             });
+            clearBallProfile();
+            ballProfileRef.current = null;
             setTarget(next.target);
             setCalibrated(next.calibrated);
             setArmTap(next.armTap);
             armTapRef.current = next.armTap;
+            closeCalibrate();
             sessionRef.current?.resetLock();
+            sessionRef.current?.forgetBall();
             note("Back to the usual orange ball");
-          }}
-          onCloseColor={() => {
-            setColorOpen(false);
-            setArmTap(false);
-            armTapRef.current = false;
           }}
           onRetryCamera={() => void startCamera("user")}
           onStartDemo={startDemo}
@@ -1214,7 +1277,7 @@ export default function DribbleLab({
                   },
             onOpen: () => {
               setDrillOpen((open) => !open);
-              setColorOpen(false);
+              closeCalibrate();
               setDebug(false);
             },
             onClose: () => setDrillOpen(false),

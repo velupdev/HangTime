@@ -10,7 +10,9 @@ export function statusLine(input: {
   calibrated: boolean;
   armTap: boolean;
   phase: SessionPhase;
+  calibrating?: boolean;
 }): string {
+  if (input.calibrating) return "Hold the ball in the circle";
   if (input.phase === "placing") return "Slide the boxes, then start";
   if (input.phase === "drill") return "Hit the yellow box";
   if (input.phase === "drill-result") return "Round over";
