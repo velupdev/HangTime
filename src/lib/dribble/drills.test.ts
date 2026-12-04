@@ -105,6 +105,7 @@ describe("screen sides", () => {
       null,
     );
     expect(high.y).toBeLessThan(low.y);
+    expect(low.y + low.h).toBeGreaterThan(0.97);
 
     const hipLow = canvasYFromHeight(0, HIP_CANVAS);
     const hipHigh = canvasYFromHeight(1, HIP_CANVAS);
@@ -124,6 +125,34 @@ describe("screen sides", () => {
       null,
     );
     expect(hipUp.y).toBeLessThan(hipDown.y);
+
+    const floorY = canvasYFromHeight(0, FLOOR_CANVAS);
+    const knee = canvasYFromHeight(0, hipSliderRange(floorY));
+    const floorBox = placeBox(
+      { side: "center", height: "floor" },
+      true,
+      false,
+      { floorY, hipY: knee, scale: 1 },
+      null,
+    );
+    const kneeBox = placeBox(
+      { side: "left", height: "hip" },
+      true,
+      false,
+      { floorY, hipY: knee, scale: 1 },
+      null,
+    );
+    expect(floorBox.y + floorBox.h).toBeGreaterThan(0.97);
+    expect(kneeBox.y).toBeGreaterThan(0.6);
+    expect(kneeBox.y + kneeBox.h).toBeLessThanOrEqual(floorBox.y + 0.04);
+    const right = placeBox(
+      { side: "right", height: "hip" },
+      true,
+      false,
+      { floorY, hipY: knee, scale: 1 },
+      null,
+    );
+    expect(right.x).toBeGreaterThan((kneeBox.x + kneeBox.w));
   });
 
   it("grows the target box when the size slider goes up", () => {

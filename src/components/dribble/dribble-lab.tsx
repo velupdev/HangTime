@@ -28,6 +28,7 @@ import {
   heightTier,
   hipSliderRange,
   liveLabel,
+  DEFAULT_HOLD_MS,
   placeBox,
   previewLabel,
   scaleFromSize,
@@ -145,7 +146,10 @@ export default function DribbleLab({
   const [drillOpen, setDrillOpen] = useState(false);
   const [swapSides, setSwapSides] = useState(false);
   const [pounds, setPounds] = useState<PoundCount>(1);
-  const [holdMs, setHoldMs] = useState(2000);
+  const [holdMs, setHoldMs] = useState(DEFAULT_HOLD_MS);
+  const [hitBurst, setHitBurst] = useState<{ id: number; box: NormRect; label: string } | null>(
+    null,
+  );
   const [zones, setZones] = useState<ZoneLayout>(loadBoxSettings);
   const [drillBests, setDrillBests] = useState(() => drillRecordBests(history.bests));
   const [saveNote, setSaveNote] = useState<string | null>(null);
@@ -236,7 +240,8 @@ export default function DribbleLab({
   const [roundKind, setRoundKindState] = useState<"challenge" | "drill">("challenge");
   const swapRef = useRef(false);
   const zonesRef = useRef<ZoneLayout>(zones);
-  const tuningRef = useRef<DrillTuning>({ pounds: 1, holdMs: 2000 });
+  const tuningRef = useRef<DrillTuning>({ pounds: 1, holdMs: DEFAULT_HOLD_MS });
+  const burstTimer = useRef(0);
   const coastRef = useRef(new BounceCoast());
   const drillBestsRef = useRef<Partial<Record<DrillId, DrillRecord>>>({});
   const playerIdRef = useRef<number | null>(playerId);
@@ -355,7 +360,7 @@ export default function DribbleLab({
     const title = roundTitle({
       drill: id,
       poundCount: id === "pound-crossover" ? (tuningRef.current.pounds ?? 1) : null,
-      holdMs: id === "air-stall" ? (tuningRef.current.holdMs ?? 2000) : null,
+      holdMs: id === "air-stall" ? (tuningRef.current.holdMs ?? DEFAULT_HOLD_MS) : null,
     });
     const tier = heightTier(zonesRef.current.floorY, zonesRef.current.hipY);
     const badge = tier === "low" ? "Low" : tier === "mid" ? "Mid" : "High";
@@ -534,7 +539,7 @@ export default function DribbleLab({
       fastestSplitMs: round.bestSplitMs,
       heightTier: tier,
       poundCount: id === "pound-crossover" ? (tuningRef.current.pounds ?? 1) : null,
-      holdMs: id === "air-stall" ? (tuningRef.current.holdMs ?? 2000) : null,
+      holdMs: id === "air-stall" ? (tuningRef.current.holdMs ?? DEFAULT_HOLD_MS) : null,
     });
     setSaveNote(null);
   }
@@ -570,7 +575,6 @@ export default function DribbleLab({
   function commitPlacement() {
     const id = drillIdRef.current;
     if (!id || phaseRef.current !== "placing") return;
-    setPreview([]);
     drillRef.current = new DrillRound(id, tuningRef.current);
     setRunning(false);
     armStartRef.current = performance.now();
@@ -877,8 +881,21 @@ export default function DribbleLab({
         const presentInside =
           coast.present && ball ? circleHitsRect(ball.x, ball.y, ball.r, rect) : false;
         const holding = round.holding();
+        const hitBox = box;
+        const hitLabel = liveLabel(
+          drillIdRef.current ?? "right-pound",
+          round.index,
+          tuningRef.current,
+        );
         scored = holding ? round.updateHold(presentInside, now) : round.update(swept, now);
         if (scored) {
+          flashRef.current += 1;
+          const burstId = flashRef.current;
+          setHitBurst({ id: burstId, box: hitBox, label: hitLabel });
+          window.clearTimeout(burstTimer.current);
+          burstTimer.current = window.setTimeout(() => {
+            setHitBurst((current) => (current?.id === burstId ? null : current));
+          }, 220);
           step = round.step();
           box = placeBox(
             step,
@@ -896,7 +913,6 @@ export default function DribbleLab({
           } catch {
             // Vibration is optional.
           }
-          flashRef.current += 1;
         }
       }
       if (!scored && !round.holding() && now - drillPaintRef.current < 200) return;
@@ -1248,6 +1264,7 @@ export default function DribbleLab({
             pounds,
             holdMs,
             holdFraction: drillView && phase === "drill" ? (drillRef.current?.holdFraction ?? 0) : 0,
+            hitBurst,
             bests: drillBests,
             result:
               phase === "drill-result" && drillResult

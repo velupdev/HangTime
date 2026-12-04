@@ -73,40 +73,29 @@
   animation: bob 0.85s ease-in-out infinite;
 }
 
-@keyframes target-pop {
+@keyframes target-hit {
   0% {
     transform: scale(1);
+    opacity: 1;
   }
-  40% {
-    transform: scale(1.08);
+  45% {
+    transform: scale(1.14);
+    opacity: 1;
   }
   100% {
-    transform: scale(1);
+    transform: scale(1.02);
+    opacity: 0;
   }
 }
 
-.target-pop {
-  animation: target-pop 0.28s ease-out;
-}
-
-@keyframes target-breathe {
-  0%,
-  100% {
-    box-shadow: 0 0 0 6px rgba(28, 20, 16, 0.35);
-  }
-  50% {
-    box-shadow: 0 0 0 12px rgba(255, 196, 64, 0.55);
-  }
-}
-
-.target-live {
-  animation: target-pop 0.28s ease-out, target-breathe 1.15s ease-in-out 0.28s infinite;
+.target-hit {
+  background: #39e07a;
+  animation: target-hit 200ms ease-out forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ball-bob,
-  .target-pop,
-  .target-live {
+  .target-hit {
     animation: none;
   }
 }

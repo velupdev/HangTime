@@ -29,11 +29,21 @@ export const DEFAULT_ZONES: ZoneLayout = { floorY: 0.66, hipY: 0.42, scale: 1 };
  * Canvas Y grows downward. `low` is the bottom of the slider (larger Y, lower
  * on screen). `high` is the top of the slider (smaller Y, higher on screen).
  */
-export const FLOOR_CANVAS = { low: 0.74, high: 0.5 };
-/** Hip boxes can sit close to the floor, with a small gap so the two boxes stay distinct. */
-export const HIP_CANVAS = { low: 0.68, high: 0.28 };
+/**
+ * Slider low puts the floor box on the bottom edge of the visible picture.
+ * Slider high lifts it toward the waist.
+ */
+export const FLOOR_CANVAS = { low: 0.92, high: 0.5 };
+/** Hip low is about knee height. It can still sit just above a raised floor box. */
+export const HIP_CANVAS = { low: 0.78, high: 0.28 };
 export const HIP_CLEARANCE = 0.06;
 export const BOX_SCALE = { small: 0.72, large: 1.35 };
+export const DEFAULT_HOLD_MS = 600;
+export const HOLD_TIERS = [
+  { id: 300, label: "Quick" },
+  { id: 600, label: "Medium" },
+  { id: 1000, label: "Long" },
+] as const;
 
 /** Slider 0 sits at the low end of the screen. Slider 1 sits at the high end. */
 export function canvasYFromHeight(height: number, range: { low: number; high: number }): number {
@@ -253,16 +263,16 @@ export function placeBox(
   pose: PoseAnchors | null,
 ): NormRect {
   const scale = zones.scale ?? 1;
-  const w = 0.3 * scale;
-  const h = 0.15 * scale;
+  const w = 0.26 * scale;
+  const h = 0.16 * scale;
   const fromPose = posePoint(pose, step, swapped);
   let cx = fromPose?.x ?? screenCenterX(step, mirrored, swapped);
   let cy = fromPose?.y ?? (step.height === "floor" ? zones.floorY : zones.hipY);
-  cx = clamp(cx, w / 2 + 0.02, 1 - w / 2 - 0.02);
-  cy = clamp(cy, h / 2 + 0.02, 1 - h / 2 - 0.02);
+  cx = clamp(cx, w / 2 + 0.01, 1 - w / 2 - 0.01);
+  cy = clamp(cy, h / 2, 1 - h / 2);
   return {
-    x: clamp(cx - w / 2, 0.02, 0.98 - w),
-    y: clamp(cy - h / 2, 0.02, 0.98 - h),
+    x: clamp(cx - w / 2, 0.01, 0.99 - w),
+    y: clamp(cy - h / 2, 0, 1 - h),
     w,
     h,
   };
@@ -270,7 +280,7 @@ export function placeBox(
 
 function screenCenterX(step: TargetStep, mirrored: boolean, swapped: boolean): number {
   if (step.side === "center") return 0.5;
-  return screenSide(step.side, mirrored, swapped) === "left" ? 0.22 : 0.78;
+  return screenSide(step.side, mirrored, swapped) === "left" ? 0.2 : 0.8;
 }
 
 function posePoint(
@@ -502,7 +512,7 @@ export class DrillRound {
   constructor(drill: DrillId, tuning: DrillTuning = {}) {
     this.drill = drill;
     this.tuning = tuning;
-    this.hold = new HoldProgress(tuning.holdMs ?? 2000);
+    this.hold = new HoldProgress(tuning.holdMs ?? DEFAULT_HOLD_MS);
   }
 
   step(): TargetStep {

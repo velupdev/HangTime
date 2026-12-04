@@ -36,6 +36,7 @@ export type DrillChrome = {
   pounds: PoundCount;
   holdMs: number;
   holdFraction: number;
+  hitBurst: { id: number; box: NormRect; label: string } | null;
   bests: Partial<Record<DrillId, DrillRecord>>;
   result: {
     name: string;
@@ -158,21 +159,25 @@ function DrillPicker({ drill }: { drill: DrillChrome }) {
 function TargetBox({
   box,
   label,
-  flash,
-  live = false,
+  tone,
   holdFraction = 0,
 }: {
   box: NormRect;
   label: string;
-  flash?: number;
-  live?: boolean;
+  tone: "active" | "dim" | "hit";
   holdFraction?: number;
 }) {
   return (
     <div
-      key={flash}
-      className={`${live ? "target-live" : ""} pointer-events-none absolute z-30 flex items-center justify-center rounded-3xl border-4 border-sun bg-sun/40 text-center shadow-[0_0_0_6px_rgba(28,20,16,0.35)]`}
+      className={
+        tone === "hit"
+          ? "target-hit pointer-events-none absolute z-40 flex items-center justify-center overflow-hidden rounded-3xl text-center text-white"
+          : tone === "active"
+            ? "pointer-events-none absolute z-30 flex items-center justify-center overflow-hidden rounded-3xl bg-hoop text-center text-white"
+            : "pointer-events-none absolute z-20 flex items-center justify-center overflow-hidden rounded-3xl border-2 border-white/55 bg-black/40 text-center text-white"
+      }
       data-testid="dribble-target"
+      data-tone={tone}
       style={{
         left: `${box.x * 100}%`,
         top: `${box.y * 100}%`,
@@ -180,17 +185,16 @@ function TargetBox({
         height: `${box.h * 100}%`,
       }}
     >
-      <div className="flex w-full flex-col items-center gap-1 px-2">
-        <p className="font-display text-xl leading-none text-ink">{label}</p>
-        {holdFraction > 0 ? (
-          <span className="h-1.5 w-4/5 overflow-hidden rounded-full bg-ink/25">
-            <span
-              className="block h-full bg-ink"
-              style={{ width: `${Math.round(holdFraction * 100)}%` }}
-            />
-          </span>
-        ) : null}
-      </div>
+      {tone === "active" && holdFraction > 0 ? (
+        <span
+          className="absolute inset-x-0 bottom-0 h-full origin-bottom bg-sun"
+          style={{ transform: `scaleY(${Math.max(0, Math.min(1, holdFraction))})` }}
+          data-testid="dribble-hold-fill"
+        />
+      ) : null}
+      <p className="relative px-1 font-display text-3xl leading-none font-extrabold tracking-wide text-white uppercase [text-shadow:0_2px_0_rgba(0,0,0,0.55)]">
+        {label}
+      </p>
     </div>
   );
 }
@@ -343,9 +347,9 @@ function PlacementDock({
           label="Hold"
           value={String(drill.holdMs)}
           options={[
-            { id: "1000", label: "1s" },
-            { id: "2000", label: "2s" },
-            { id: "3000", label: "3s" },
+            { id: "300", label: "Quick" },
+            { id: "600", label: "Medium" },
+            { id: "1000", label: "Long" },
           ]}
           onChange={(id) => drill.onHoldMs(Number(id))}
         />
@@ -423,21 +427,42 @@ function SaveRoundCard({
   );
 }
 
+function sameBox(a: NormRect, b: NormRect): boolean {
+  return Math.abs(a.x - b.x) < 0.03 && Math.abs(a.y - b.y) < 0.03;
+}
+
 function DrillLayer({ drill }: { drill: DrillChrome }) {
+  const live = drill.showBox && drill.box ? drill.box : null;
+  const showGuides = drill.placing || drill.showBox;
   return (
     <>
-      {drill.placing
-        ? drill.preview.map((item) => (
-            <TargetBox key={item.key} box={item.box} label={item.label} />
-          ))
+      {showGuides
+        ? drill.preview.map((item, index) => {
+            if (live && sameBox(item.box, live)) return null;
+            return (
+              <TargetBox
+                key={item.key}
+                box={item.box}
+                label={item.label}
+                tone={!live && drill.placing && index === 0 ? "active" : "dim"}
+              />
+            );
+          })
         : null}
-      {drill.showBox && drill.box ? (
+      {live ? (
         <TargetBox
-          box={drill.box}
+          box={live}
           label={drill.label}
-          flash={drill.flash}
-          live
+          tone="active"
           holdFraction={drill.holdFraction}
+        />
+      ) : null}
+      {drill.hitBurst ? (
+        <TargetBox
+          key={drill.hitBurst.id}
+          box={drill.hitBurst.box}
+          label={drill.hitBurst.label}
+          tone="hit"
         />
       ) : null}
       {drill.result && drill.savePrompt ? (
