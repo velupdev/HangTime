@@ -1,6 +1,7 @@
 import { describe, expect, it } from "./expect-shim.ts";
 import { hsvToRgb, ORANGE_BALL } from "./color.ts";
 import {
+  CALIBRATE_CIRCLE,
   CalibrateHold,
   calibrateDiameterPx,
   plausibleBallPixel,
@@ -65,6 +66,7 @@ describe("ball calibration", () => {
     const phone = calibrateDiameterPx(390, 844);
     expect(phone).toBeGreaterThan(70);
     expect(phone).toBeLessThan(120);
+    expect(CALIBRATE_CIRCLE.cy).toBeLessThan(0.5);
 
     const data = blank(80, 80, [30, 32, 36]);
     disc(data, 80, 40, 40, 16, [orange.r, orange.g, orange.b]);

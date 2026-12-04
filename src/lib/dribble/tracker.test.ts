@@ -1,7 +1,6 @@
 import { describe, expect, it } from "./expect-shim.ts";
 import {
   hsvToRgb,
-  adaptBallColor,
   matchesRgb,
   MAX_HUE_TOLERANCE,
   ORANGE_BALL,
@@ -194,10 +193,8 @@ describe("ColorTracker", () => {
     const tol = toleranceFromLevel(0.45);
     const red = { h: ORANGE_BALL.h + tol.hue + 3, s: 0.8, v: 0.5 };
     expect(matchesRgb(hsvToRgb(red.h, red.s, red.v).r, hsvToRgb(red.h, red.s, red.v).g, hsvToRgb(red.h, red.s, red.v).b, ORANGE_BALL, tol, true)).toBe(false);
-    const shadow = hsvToRgb(ORANGE_BALL.h, 0.32, 0.16);
-    expect(matchesRgb(shadow.r, shadow.g, shadow.b, ORANGE_BALL, tol, true)).toBe(true);
-    const gray = hsvToRgb(ORANGE_BALL.h, 0.08, 0.4);
-    expect(matchesRgb(gray.r, gray.g, gray.b, ORANGE_BALL, tol, true)).toBe(false);
+    const dull = hsvToRgb(ORANGE_BALL.h, 0.28, 0.35);
+    expect(matchesRgb(dull.r, dull.g, dull.b, ORANGE_BALL, tol, true)).toBe(false);
   });
 
   it("samples a tap on the ball and rejects a gray wall", () => {
@@ -340,39 +337,6 @@ describe("ColorTracker", () => {
     memory.observe(250, 10);
     expect(memory.area).toBeGreaterThan(370);
     expect(memory.area).toBeLessThan(400);
-  });
-
-  it("lets a blurred ball shrink the working size a little", () => {
-    const memory = new BallSizeMemory();
-    memory.pin(400, 12);
-    memory.observe(200, 8);
-    expect(memory.area).toBeGreaterThan(370);
-    expect(memory.area).toBeLessThan(400);
-  });
-
-  it("keeps a calibrated size when a much larger blob appears", () => {
-    const memory = new BallSizeMemory();
-    memory.pin(400, 12);
-    memory.observe(2400, 30);
-    expect(memory.area).toBe(400);
-    memory.observe(430, 12.2);
-    expect(memory.area).toBeGreaterThan(400);
-    expect(memory.area).toBeLessThan(420);
-  });
-
-  it("keeps hue near the calibration and lets brightness fall", () => {
-    const anchor = { h: 22, s: 0.8, v: 0.9 };
-    const held = adaptBallColor(anchor, anchor, { h: 40, s: 0.3, v: 0.2 }, false);
-    expect(held).toEqual(anchor);
-    const darker = adaptBallColor(anchor, anchor, { h: 24, s: 0.4, v: 0.25 }, true);
-    expect(darker.h).toBeGreaterThan(21);
-    expect(darker.h).toBeLessThan(26);
-    expect(darker.v).toBeLessThan(anchor.v);
-    expect(darker.v).toBeGreaterThan(0.7);
-    const drifted = { h: 26, s: 0.5, v: 0.4 };
-    const capped = adaptBallColor(anchor, drifted, { h: 80, s: 0.9, v: 0.95 }, true);
-    expect(capped.h).toBeLessThanOrEqual(anchor.h + 4.01);
-    expect(capped.v).toBeLessThanOrEqual(anchor.v + 0.061);
   });
 
   it("scans for a head every fourth frame", () => {

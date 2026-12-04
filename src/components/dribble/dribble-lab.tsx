@@ -464,6 +464,7 @@ export default function DribbleLab({
     showGoRef.current = true;
     setShowGo(true);
     setRunning(true);
+    settingsRef.current.learnSize = true;
     phaseRef.current = "challenge";
     setPhase("challenge");
     sessionRef.current?.resetLock();
@@ -475,6 +476,7 @@ export default function DribbleLab({
     setRunning(false);
     showGoRef.current = false;
     setShowGo(false);
+    settingsRef.current.learnSize = false;
     phaseRef.current = "result";
     setPhase("result");
     const score = countRef.current;
@@ -601,7 +603,7 @@ export default function DribbleLab({
     setShowCircle(false);
     armStageRef.current = "countdown";
     setPrep("countdown");
-    setArmTitle("Drill starting");
+    setArmTitle(roundKindRef.current === "drill" ? "Drill starting" : "");
     armStartRef.current = performance.now();
     armTextRef.current = "3";
     setArmText("3");
@@ -693,10 +695,17 @@ export default function DribbleLab({
     showGoRef.current = false;
     setShowGo(false);
     closeCalibrate();
-    armStageRef.current = "countdown";
-    setPrep("countdown");
-    setArmTitle("");
-    setShowCircle(false);
+    if (modeRef.current === "demo") {
+      armStageRef.current = "countdown";
+      setPrep("countdown");
+      setArmTitle("");
+      setShowCircle(false);
+    } else {
+      armStageRef.current = "position";
+      setPrep("position");
+      setArmTitle("Get in position — ball in the circle");
+      setShowCircle(true);
+    }
     if (soundRef.current) playCountTick("3");
     phaseRef.current = "arming";
     setPhase("arming");
@@ -752,7 +761,7 @@ export default function DribbleLab({
     setWakeHeld(true);
   }
 
-  async function startCamera(nextFacing: Facing, options?: { armColor?: boolean }) {
+  async function startCamera(nextFacing: Facing) {
     const gen = ++cameraGen.current;
     setScreen("session");
     screenRef.current = "session";
@@ -789,7 +798,8 @@ export default function DribbleLab({
       setCameraState("on");
       sessionRef.current?.resetMotion();
       if (ballProfileRef.current) sessionRef.current?.rememberBall(ballProfileRef.current);
-      if (options?.armColor !== false) openCalibrate();
+      closeCalibrate();
+      setShowCircle(false);
     } catch (err) {
       if (gen !== cameraGen.current) return;
       setCameraState("error");
@@ -881,7 +891,7 @@ export default function DribbleLab({
       debug,
       mirrored: mode === "demo" || actualFacing === "user",
       calibrating: calibratingRef.current,
-      learnSize: phase === "drill",
+      learnSize: phase === "drill" || phase === "challenge",
       pace: requestedFps != null,
     };
     swapRef.current = swapSides;
@@ -1297,9 +1307,7 @@ export default function DribbleLab({
             }
           }}
           onFlip={() =>
-            void startCamera(actualFacing === "environment" ? "user" : "environment", {
-              armColor: false,
-            })
+            void startCamera(actualFacing === "environment" ? "user" : "environment")
           }
           onToggleColor={() => {
             setDebug(false);

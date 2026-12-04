@@ -132,9 +132,8 @@ function colorDistance(sample: ColorTarget, hue: number, sat: number): number {
 }
 
 /**
- * Hue stays in a tight band around the ball. Saturation and brightness may
- * fall a long way, so a shadowed, motion-blurred ball still matches.
- * A red shoe and a gray floor do not.
+ * `relax` lowers the saturation and brightness floors for motion blur and
+ * floor shadow. Hue stays put, so a red shoe does not become a match.
  */
 export function matchesHsv(
   hsv: Hsv,
@@ -143,58 +142,20 @@ export function matchesHsv(
   relax = false,
 ): boolean {
   if (hueDistance(hsv.h, target.h) > tol.hue) return false;
-  if (hsv.s < (relax ? 0.16 : 0.22)) return false;
-  if (hsv.s > target.s + tol.sat + 0.28) return false;
-  if (hsv.v < (relax ? 0.05 : 0.08)) return false;
-  // A bright, washed hand is skin. A dark orange ball is not.
-  if (
-    !sampleIsSkin(target) &&
-    hsv.v > 0.5 &&
-    isSkinPixel(hsv) &&
-    hsv.s < Math.min(0.5, target.s - 0.18)
-  ) {
-    return false;
-  }
+  // Dark cloth in warm light is a dull orange. Stay near the ball's own saturation.
+  const satDrop = Math.min(tol.sat, relax ? 0.2 : 0.26);
+  const minSat = Math.max(relax ? 0.36 : 0.44, target.s - satDrop);
+  if (hsv.s < minSat) return false;
+  const valDrop = relax ? Math.min(tol.val, 0.42) : Math.min(tol.val, 0.5);
+  if (hsv.v < Math.max(relax ? 0.14 : 0.2, target.v - valDrop)) return false;
+  const sat = relax ? tol.sat + 0.06 : tol.sat;
+  const val = relax ? tol.val + 0.08 : tol.val;
+  if (hsv.s < target.s - sat) return false;
+  if (hsv.s > target.s + sat + 0.25) return false;
+  if (hsv.v < target.v - val) return false;
+  // A real ball sample must not keep matching a face, even an orange one.
+  if (!sampleIsSkin(target) && isSkinPixel(hsv) && hsv.s < target.s - 0.06) return false;
   return true;
-}
-
-function wrapHue(hue: number): number {
-  const spun = hue % 360;
-  return spun < 0 ? spun + 360 : spun;
-}
-
-function signedHueDelta(from: number, to: number): number {
-  let delta = (to - from) % 360;
-  if (delta > 180) delta -= 360;
-  if (delta < -180) delta += 360;
-  return delta;
-}
-
-/**
- * Nudge the working color toward a confident moving ball. Hue cannot leave
- * the calibrated hue. Brightness can fall for the floor shadow, not rise
- * toward a close-up lamp.
- */
-export function adaptBallColor(
-  anchor: ColorTarget,
-  current: ColorTarget,
-  sample: ColorTarget,
-  moving: boolean,
-  scale = 1,
-): ColorTarget {
-  if (!moving) return current;
-  const maxHue = 4;
-  const hueStep = scale === 1 ? 0.15 : 1 - Math.pow(1 - 0.15, scale);
-  const toneStep = scale === 1 ? 0.12 : 1 - Math.pow(1 - 0.12, scale);
-  let hue = wrapHue(current.h + signedHueDelta(current.h, sample.h) * hueStep);
-  const fromAnchor = signedHueDelta(anchor.h, hue);
-  if (fromAnchor > maxHue) hue = wrapHue(anchor.h + maxHue);
-  if (fromAnchor < -maxHue) hue = wrapHue(anchor.h - maxHue);
-  return {
-    h: hue,
-    s: clamp(current.s + (sample.s - current.s) * toneStep, 0.15, anchor.s + 0.08),
-    v: clamp(current.v + (sample.v - current.v) * toneStep, 0.08, anchor.v + 0.06),
-  };
 }
 
 export function matchesRgb(

@@ -3,8 +3,11 @@ import { isSkinPixel, rgbToHsv, type ColorTarget } from "./color.ts";
 /** How long a steady ball has to sit in the circle. Kept under two seconds end to end. */
 export const CALIBRATE_HOLD_MS = 800;
 
-/** Circle center, as a fraction of the stage. The diameter comes from the camera. */
-export const CALIBRATE_CIRCLE = { cx: 0.5, cy: 0.62 };
+/**
+ * Circle center, as a fraction of the stage. It sits in the open video,
+ * above the bottom controls. The diameter comes from the camera.
+ */
+export const CALIBRATE_CIRCLE = { cx: 0.5, cy: 0.4 };
 
 /** A men's basketball is about 24 cm across. */
 export const BALL_DIAMETER_M = 0.24;

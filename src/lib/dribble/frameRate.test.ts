@@ -1,7 +1,6 @@
 import { describe, expect, it } from "./expect-shim.ts";
 import { cameraVideoConstraints, requestCamera, trackFrameRate } from "./camera.ts";
 import { COAST_MS, stepCoast, stepCoastFor } from "./coast.ts";
-import { adaptBallColor } from "./color.ts";
 import {
   blendMotion,
   clampFps,
@@ -136,25 +135,12 @@ describe("frame-rate aware tracker timing", () => {
     expect(accrue(51, 0.5) > 25).toBe(true);
 
     const once = new BallSizeMemory();
-    once.pin(400, 12);
+    once.observe(400, 12);
     once.observe(430, 12.2, 1);
     const twice = new BallSizeMemory();
-    twice.pin(400, 12);
+    twice.observe(400, 12);
     twice.observe(430, 12.2, 0.5);
     twice.observe(430, 12.2, 0.5);
     expect(twice.area).toBeCloseTo(once.area, 5);
-
-    const anchor = { h: 22, s: 0.8, v: 0.9 };
-    const sample = { h: 24, s: 0.4, v: 0.25 };
-    const single = adaptBallColor(anchor, anchor, sample, true, 1);
-    expect(adaptBallColor(anchor, anchor, sample, true)).toEqual(single);
-    const stepped = adaptBallColor(
-      anchor,
-      adaptBallColor(anchor, anchor, sample, true, 0.5),
-      sample,
-      true,
-      0.5,
-    );
-    expect(stepped.v).toBeCloseTo(single.v, 5);
   });
 });

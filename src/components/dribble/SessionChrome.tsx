@@ -250,6 +250,7 @@ function SessionChrome({
           </p>
         ) : null}
         <div className="mt-2 flex flex-wrap items-center gap-2">
+          {tapMessage || status ? (
           <p
             className="flex max-w-[18rem] items-center gap-2 rounded-full bg-ink/80 px-3 py-1.5 text-sm font-semibold text-paper"
             role="status"
@@ -263,6 +264,7 @@ function SessionChrome({
             ) : null}
             {tapMessage ?? status}
           </p>
+          ) : null}
           {mode === "demo" ? (
             <p className="rounded-full bg-mint px-3 py-1.5 text-sm font-bold text-ink">Practice</p>
           ) : null}
@@ -277,6 +279,16 @@ function SessionChrome({
             </p>
           ) : null}
         </div>
+        {calibrating || showCircle ? (
+          <div className="pointer-events-auto mt-2 flex max-w-full flex-wrap gap-2">
+            <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onRetapColor}>
+              Tap the ball instead
+            </Button>
+            <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onResetOrange} data-testid="dribble-reset-orange">
+              Reset to orange
+            </Button>
+          </div>
+        ) : null}
         {drill.placing ? (
           <div className="pointer-events-auto mt-2">
             {adjustOpen ? (
@@ -350,20 +362,14 @@ function SessionChrome({
               />
             </svg>
           </div>
-          <p
-            className="absolute inset-x-3 top-[68%] text-center font-display text-4xl leading-tight font-extrabold tracking-wide text-white uppercase"
-            style={{ textShadow: "0 3px 0 #111, 0 0 10px #111" }}
-          >
-            Hold the ball in the circle
-          </p>
-          <div className="pointer-events-auto absolute inset-x-0 top-[84%] flex justify-center gap-2 px-4">
-            <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onRetapColor}>
-              Tap the ball instead
-            </Button>
-            <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onResetOrange} data-testid="dribble-reset-orange">
-              Reset to orange
-            </Button>
-          </div>
+          {calibrating ? (
+            <p
+              className="absolute inset-x-4 top-[58%] text-center font-display text-3xl leading-tight font-extrabold tracking-wide text-white uppercase sm:text-4xl"
+              style={{ textShadow: "0 3px 0 #111, 0 0 10px #111" }}
+            >
+              Hold the ball in the circle
+            </p>
+          ) : null}
         </div>
       ) : null}
       {showGo && (phase === "challenge" || phase === "drill") ? (
