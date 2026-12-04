@@ -127,14 +127,25 @@ export const BOUNCE_SPEED = 2.8;
 export class BallSizeMemory {
   area = 0;
   radius = 0;
+  /** Size from this run's calibration. Later sightings cannot walk away from it. */
+  private pinnedArea = 0;
 
   allows(area: number): boolean {
     if (this.area <= 0) return true;
     return area >= this.area * SIZE_FLOOR;
   }
 
+  pin(area: number, radius: number) {
+    this.area = area;
+    this.radius = radius;
+    this.pinnedArea = area;
+  }
+
   /** A smaller sighting may nudge the memory. It cannot replace it in one frame. */
   observe(area: number, radius: number) {
+    if (this.pinnedArea > 0 && (area < this.pinnedArea * 0.85 || area > this.pinnedArea * 1.15)) {
+      return;
+    }
     if (!this.allows(area)) return;
     if (this.area <= 0) {
       this.area = area;
@@ -149,6 +160,7 @@ export class BallSizeMemory {
   reset() {
     this.area = 0;
     this.radius = 0;
+    this.pinnedArea = 0;
   }
 }
 

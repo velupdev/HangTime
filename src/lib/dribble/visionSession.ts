@@ -56,6 +56,8 @@ export type VisionSettings = {
   mirrored: boolean;
   /** Hold-the-ball circle. Never set while a drill or the counter is running. */
   calibrating: boolean;
+  /** Only a running drill may nudge the learned ball size, and only a little. */
+  learnSize: boolean;
 };
 
 export type FrameSource = {
@@ -100,6 +102,7 @@ export class VisionSession {
   private calmFrames = 0;
   private coastUntil = 0;
   private coasting = false;
+  private frozen: ColorTarget | null = null;
   private calibrateHold = new CalibrateHold();
   private calibrateSpot: { x: number; y: number } | null = null;
   private lastRadius = 12;
@@ -158,11 +161,13 @@ export class VisionSession {
   }
 
   /** Remember a ball measured in the calibrate circle, or loaded from this phone. */
-  rememberBall(sample: { area: number; radius: number }) {
-    this.sizes.area = sample.area;
-    this.sizes.radius = sample.radius;
+  rememberBall(sample: { area: number; radius: number; h?: number; s?: number; v?: number }) {
+    this.sizes.pin(sample.area, sample.radius);
     this.lastArea = sample.area;
     this.lastRadius = Math.max(8, sample.radius);
+    if (sample.h != null && sample.s != null && sample.v != null) {
+      this.frozen = { h: sample.h, s: sample.s, v: sample.v };
+    }
   }
 
   /** Drop the color lock and the in-progress bounce, but keep the score. */
@@ -179,6 +184,7 @@ export class VisionSession {
   /** Drop the learned size. Used when the player resets to the default orange ball. */
   forgetBall() {
     this.sizes.reset();
+    this.frozen = null;
     this.lastArea = 0;
   }
 
@@ -303,7 +309,7 @@ export class VisionSession {
     const predicted = predictedBody ? { x: predictedBody.x, y: predictedBody.y } : null;
     const gate = this.prior ? Math.min(Math.max(24, this.lastRadius * 3), diag * 0.22) : 0;
     let hit = this.tracker.find(image.data, pw, ph, {
-      target: settings.target,
+      target: this.frozen ?? settings.target,
       tolerance: toleranceFromLevel(settings.toleranceLevel),
       minArea: this.sizes.area > 0 ? Math.max(30, this.sizes.area * 0.5) : 36,
       maxAreaRatio: 0.28,
@@ -353,7 +359,7 @@ export class VisionSession {
       }
       this.misses = 0;
       this.prior = { x: hit.x, y: hit.y };
-      this.sizes.observe(hit.area, hit.radius);
+      if (settings.learnSize) this.sizes.observe(hit.area, hit.radius);
       this.lastRadius = this.sizes.radius || hit.radius;
       this.lastArea = this.sizes.area || hit.area;
       this.coastUntil = 0;
@@ -366,7 +372,7 @@ export class VisionSession {
     } else if (hit) {
       this.misses = 0;
       this.prior = { x: hit.x, y: hit.y };
-      this.sizes.observe(hit.area, hit.radius);
+      if (settings.learnSize) this.sizes.observe(hit.area, hit.radius);
       this.lastRadius = this.sizes.radius || hit.radius;
       this.lastArea = this.sizes.area || hit.area;
       this.coastUntil = 0;

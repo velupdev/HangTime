@@ -50,6 +50,8 @@ function SessionChrome({
   phase,
   secondsLeft,
   armText,
+  armTitle,
+  showCircle,
   showGo,
   best,
   finalScore,
@@ -104,6 +106,8 @@ function SessionChrome({
   phase: SessionPhase;
   secondsLeft: number;
   armText: string;
+  armTitle: string;
+  showCircle: boolean;
   showGo: boolean;
   best: number | null;
   finalScore: number;
@@ -283,8 +287,13 @@ function SessionChrome({
         ) : null}
       </div>
 
-      {phase === "arming" ? (
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+      {phase === "arming" && armText !== "" ? (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-6">
+          {armTitle ? (
+            <p className="max-w-xs text-center text-lg font-bold text-paper drop-shadow-[0_2px_0_rgba(0,0,0,0.65)]">
+              {armTitle}
+            </p>
+          ) : null}
           <p className="font-display text-[7rem] leading-none text-paper drop-shadow-[0_8px_0_rgba(0,0,0,0.45)]">
             {armText}
           </p>
@@ -295,7 +304,7 @@ function SessionChrome({
           Ball set
         </p>
       ) : null}
-      {calibrating ? (
+      {calibrating || showCircle ? (
         <div className="pointer-events-none absolute inset-0 z-20">
           <div
             className="absolute -translate-x-1/2 -translate-y-1/2"
@@ -321,9 +330,11 @@ function SessionChrome({
               />
             </svg>
           </div>
-          <p className="absolute inset-x-4 top-[72%] text-center text-sm font-bold text-paper drop-shadow-[0_2px_0_rgba(0,0,0,0.65)]">
-            {ballReady ? "Ball set" : "Stand where you'll dribble and hold the ball in the circle"}
-          </p>
+          {calibrating || ballReady ? (
+            <p className="absolute inset-x-4 top-[72%] text-center text-sm font-bold text-paper drop-shadow-[0_2px_0_rgba(0,0,0,0.65)]">
+              {ballReady ? "Ball set" : "Stand where you'll dribble and hold the ball in the circle"}
+            </p>
+          ) : null}
           <div className="pointer-events-auto absolute inset-x-0 top-[84%] flex justify-center gap-2 px-4">
             <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onRetapColor}>
               Tap the ball instead

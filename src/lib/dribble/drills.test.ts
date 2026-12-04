@@ -13,6 +13,7 @@ import {
   drillPreviewSteps,
   heightFromCanvasY,
   HoldProgress,
+  TargetHits,
   clampHipToFloor,
   heightTier,
   hipSliderRange,
@@ -211,7 +212,7 @@ describe("screen sides", () => {
 describe("hit detection", () => {
   it("counts a box once until the ball leaves and comes back", () => {
     const round = new DrillRound("right-pound");
-    expect(round.update(false, 900, true)).toBe(false);
+    expect(round.update(false, 900, "below")).toBe(false);
     expect(round.update(true, 1000)).toBe(true);
     expect(round.hits).toBe(1);
     expect(round.step()).toEqual({ side: "right", height: "hip" });
@@ -220,7 +221,7 @@ describe("hit detection", () => {
     expect(round.hits).toBe(1);
     expect(round.update(false, 1300)).toBe(false);
     expect(round.update(true, 1400)).toBe(false);
-    expect(round.update(false, 1500, true)).toBe(false);
+    expect(round.update(false, 1500, "below")).toBe(false);
     expect(round.update(true, 1700)).toBe(true);
     expect(round.hits).toBe(2);
     expect(round.bestSplitMs).toBe(700);
@@ -238,9 +239,9 @@ describe("hit detection", () => {
 
   it("counts two entries and ignores a ball that was already inside", () => {
     const entered = new DrillRound("pound-crossover", { pounds: 1 });
-    expect(entered.update(false, 0, true)).toBe(false);
+    expect(entered.update(false, 0, "below")).toBe(false);
     expect(entered.update(true, 200)).toBe(true);
-    expect(entered.update(false, 280, true)).toBe(false);
+    expect(entered.update(false, 280, "below")).toBe(false);
     expect(entered.update(true, 500)).toBe(true);
     expect(entered.hits).toBe(2);
 
@@ -248,9 +249,35 @@ describe("hit detection", () => {
     expect(waiting.update(true, 0)).toBe(false);
     expect(waiting.update(true, 100)).toBe(false);
     expect(waiting.hits).toBe(0);
-    expect(waiting.update(false, 200, true)).toBe(false);
+    expect(waiting.update(false, 200, "below")).toBe(false);
     expect(waiting.update(true, 400)).toBe(true);
     expect(waiting.hits).toBe(1);
+  });
+
+  it("does not count a ball that leaves through the top and comes back down", () => {
+    const round = new DrillRound("pound-crossover", { pounds: 1 });
+    expect(round.update(false, 0, "below")).toBe(false);
+    expect(round.update(true, 200)).toBe(true);
+    expect(round.cue()).toBe("Right ×1");
+    expect(round.update(false, 400, "above")).toBe(false);
+    expect(round.update(true, 600)).toBe(false);
+    expect(round.hits).toBe(1);
+    expect(round.update(false, 700, "side")).toBe(false);
+    expect(round.update(true, 900)).toBe(false);
+    expect(round.hits).toBe(1);
+    expect(round.update(false, 1000, "below")).toBe(false);
+    expect(round.update(true, 1200)).toBe(true);
+    expect(round.hits).toBe(2);
+  });
+
+  it("re-arms a floor-edge box from the side, not from above", () => {
+    const hits = new TargetHits();
+    expect(hits.push(false, 0, "floor", "below", true)).toBe(false);
+    expect(hits.push(true, 200, "floor", "none", true)).toBe(true);
+    expect(hits.push(false, 400, "floor", "above", true)).toBe(false);
+    expect(hits.push(true, 600, "floor", "none", true)).toBe(false);
+    expect(hits.push(false, 700, "floor", "side", true)).toBe(false);
+    expect(hits.push(true, 900, "floor", "none", true)).toBe(true);
   });
 
   it("pounds twice on the right, crosses, then twice on the left", () => {
@@ -261,8 +288,8 @@ describe("hit detection", () => {
 
     const land = (side: "left" | "right" | "center", at: number) => {
       const overlapping = bounceMatchesStep(round.step(), side);
-      if (!overlapping) return round.update(false, at, true);
-      round.update(false, at - 40, true);
+      if (!overlapping) return round.update(false, at, "below");
+      round.update(false, at - 40, "below");
       return round.update(true, at);
     };
 
@@ -299,7 +326,7 @@ describe("hit detection", () => {
 
   it("adds one hip touch for each extra pound before the cross", () => {
     const land = (round: DrillRound, at: number) => {
-      round.update(false, at - 40, true);
+      round.update(false, at - 40, "below");
       expect(round.update(true, at)).toBe(true);
     };
     const two = new DrillRound("pound-crossover", { pounds: 2 });
@@ -349,7 +376,7 @@ describe("hit detection", () => {
     const round = new DrillRound("crossover");
     const seen = [round.step()];
     for (let i = 0; i < 4; i++) {
-      expect(round.update(false, i * 500, true)).toBe(false);
+      expect(round.update(false, i * 500, "below")).toBe(false);
       expect(round.update(true, i * 500 + 40)).toBe(true);
       seen.push(round.step());
     }

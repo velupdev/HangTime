@@ -339,6 +339,16 @@ describe("ColorTracker", () => {
     expect(memory.area).toBeLessThan(400);
   });
 
+  it("keeps a calibrated size when a much larger blob appears", () => {
+    const memory = new BallSizeMemory();
+    memory.pin(400, 12);
+    memory.observe(2400, 30);
+    expect(memory.area).toBe(400);
+    memory.observe(430, 12.2);
+    expect(memory.area).toBeGreaterThan(400);
+    expect(memory.area).toBeLessThan(420);
+  });
+
   it("scans for a head every fourth frame", () => {
     const tracker = new ColorTracker();
     const data = blank(96, 72, [36, 48, 56]);
