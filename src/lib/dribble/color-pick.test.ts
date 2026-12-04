@@ -47,5 +47,6 @@ describe("ball color retap", () => {
     assert.equal(colorSourceLabel(next.calibrated), "Default orange");
     assert.equal(tapSamplesColor({ armTap: false, phase: "drill" }), false);
     assert.equal(tapSamplesColor({ armTap: false, phase: "idle" }), true);
+    assert.equal(tapSamplesColor({ armTap: false, phase: "idle", calibrating: true }), false);
   });
 });

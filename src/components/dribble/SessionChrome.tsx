@@ -23,10 +23,9 @@ import {
 } from "@/components/dribble/DrillLayer";
 import { Button } from "@/components/dribble/ui/button";
 import { cn } from "@/lib/utils";
-import { Slider } from "@/components/dribble/ui/slider";
 import { bounceWord, resultDetail, resultTitle } from "@/lib/dribble/challenge";
+import { CALIBRATE_CIRCLE } from "@/lib/dribble/calibrate";
 import { cssColor, type ColorTarget } from "@/lib/dribble/color";
-import { colorSourceLabel } from "@/lib/dribble/color-pick";
 import type { CameraState, SessionMode, SessionPhase } from "@/lib/dribble/status";
 import { statusLine } from "@/lib/dribble/status";
 import type { HudSnapshot } from "@/lib/dribble/visionSession";
@@ -68,7 +67,9 @@ function SessionChrome({
   demoTruth,
   tapMessage,
   sourceReady,
-  colorOpen,
+  calibrating,
+  calProgress,
+  ballReady,
   maskRef,
   sparkRef,
   onHome,
@@ -84,7 +85,6 @@ function SessionChrome({
   onCooldown,
   onRetapColor,
   onResetOrange,
-  onCloseColor,
   onRetryCamera,
   onStartDemo,
   onAgain,
@@ -121,7 +121,9 @@ function SessionChrome({
   demoTruth: number | null;
   tapMessage: string | null;
   sourceReady: boolean;
-  colorOpen: boolean;
+  calibrating: boolean;
+  calProgress: number;
+  ballReady: boolean;
   maskRef: RefObject<HTMLCanvasElement | null>;
   sparkRef: RefObject<HTMLCanvasElement | null>;
   onHome: () => void;
@@ -137,7 +139,6 @@ function SessionChrome({
   onCooldown: (value: number) => void;
   onRetapColor: () => void;
   onResetOrange: () => void;
-  onCloseColor: () => void;
   onRetryCamera: () => void;
   onStartDemo: () => void;
   onAgain: () => void;
@@ -159,6 +160,7 @@ function SessionChrome({
     calibrated,
     armTap,
     phase,
+    calibrating,
   });
   useEffect(() => {
     if (drill.placing) setAdjustOpen(true);
@@ -273,7 +275,51 @@ function SessionChrome({
           </p>
         </div>
       ) : null}
-      {showGo && phase === "challenge" ? (
+      {ballReady && !calibrating ? (
+        <p className="pointer-events-none absolute left-1/2 top-[46%] z-20 -translate-x-1/2 font-display text-6xl text-mint drop-shadow-[0_6px_0_rgba(0,0,0,0.45)]">
+          Ball set
+        </p>
+      ) : null}
+      {calibrating ? (
+        <div className="pointer-events-none absolute inset-0 z-20">
+          <div
+            className="absolute -translate-x-1/2 -translate-y-1/2"
+            style={{
+              left: `${CALIBRATE_CIRCLE.cx * 100}%`,
+              top: `${CALIBRATE_CIRCLE.cy * 100}%`,
+              width: `${CALIBRATE_CIRCLE.radius * 200}vmin`,
+              height: `${CALIBRATE_CIRCLE.radius * 200}vmin`,
+            }}
+          >
+            <svg viewBox="0 0 100 100" className="h-full w-full">
+              <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="3" />
+              <circle
+                cx="50"
+                cy="50"
+                r="46"
+                fill="none"
+                stroke="#e7ff6a"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray={`${Math.max(0, Math.min(1, calProgress)) * 289} 289`}
+                transform="rotate(-90 50 50)"
+              />
+            </svg>
+            <p className="absolute inset-x-0 top-1/2 -translate-y-1/2 px-4 text-center text-sm font-bold text-paper drop-shadow-[0_2px_0_rgba(0,0,0,0.65)]">
+              {ballReady ? "Ball set" : "Hold the ball here"}
+            </p>
+          </div>
+          <div className="pointer-events-auto absolute inset-x-0 top-[78%] flex justify-center gap-2 px-4">
+            <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onRetapColor}>
+              Tap the ball instead
+            </Button>
+            <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onResetOrange} data-testid="dribble-reset-orange">
+              Reset to orange
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {showGo && (phase === "challenge" || phase === "drill") ? (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
           <p className="font-display text-[7rem] leading-none text-mint drop-shadow-[0_8px_0_rgba(0,0,0,0.45)]">
             GO
@@ -345,56 +391,6 @@ function SessionChrome({
       >
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/55 to-transparent" />
         <div className="relative flex flex-col gap-2">
-          {colorOpen ? (
-            <section
-              className="pointer-events-auto max-h-[min(26rem,70dvh)] overflow-y-auto rounded-2xl bg-ink/92 p-3 text-paper"
-              data-testid="dribble-color-sheet"
-            >
-              <div className="flex items-center gap-3">
-                <span
-                  className="size-11 shrink-0 rounded-full border-2 border-paper"
-                  style={{ background: cssColor(target) }}
-                  data-testid="dribble-color-swatch"
-                  aria-hidden
-                />
-                <div>
-                  <p className="text-sm font-semibold">{colorSourceLabel(calibrated)}</p>
-                  <p className="text-xs font-medium text-paper/70">The color being tracked now.</p>
-                </div>
-              </div>
-              <label className="mt-3 block text-sm font-semibold">
-                <span className="flex justify-between">
-                  <span>Color match</span>
-                  <span className="text-mint tabular-nums">{Math.round(tolerance * 100)}</span>
-                </span>
-                <Slider
-                  aria-label="Color match"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={[tolerance]}
-                  onValueChange={(next) => onTolerance(next[0] ?? tolerance)}
-                />
-              </label>
-              <div className="mt-2 flex flex-col gap-2">
-                <Button size="sm" className="w-full" onClick={onRetapColor} data-testid="dribble-retap-color">
-                  Retap ball color
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="w-full bg-white/10"
-                  onClick={onResetOrange}
-                  data-testid="dribble-reset-orange"
-                >
-                  Reset to orange
-                </Button>
-                <Button size="sm" variant="paper" className="w-full" onClick={onCloseColor}>
-                  Done
-                </Button>
-              </div>
-            </section>
-          ) : null}
           {debug ? (
             <div className="pointer-events-auto max-h-[min(16rem,38dvh)] overflow-y-auto rounded-2xl">
               <DebugPanel
@@ -462,9 +458,14 @@ function SessionChrome({
                 <Camera aria-hidden />
                 {mode === "demo" ? "Camera" : "Flip"}
               </DockButton>
-              <DockButton onClick={onToggleColor} disabled={!sourceReady} aria-pressed={colorOpen}>
+              <DockButton
+                onClick={onToggleColor}
+                disabled={!sourceReady}
+                aria-pressed={calibrating}
+                data-testid="dribble-calibrate"
+              >
                 <Palette aria-hidden />
-                Color
+                Calibrate ball
               </DockButton>
               <DockButton onClick={onToggleDebug} aria-pressed={debug}>
                 <SlidersHorizontal aria-hidden />

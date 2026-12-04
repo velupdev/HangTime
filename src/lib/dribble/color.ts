@@ -17,8 +17,13 @@ export type ColorTolerance = {
 /** A typical indoor orange basketball. Tap-to-calibrate replaces this. */
 export const ORANGE_BALL: ColorTarget = { h: 22, s: 0.82, v: 0.92 };
 
-/** 0 is strict, 1 is loose. */
-export const DEFAULT_TOLERANCE_LEVEL = 0.62;
+/**
+ * 0 is strict, 1 is loose. This only widens saturation and brightness.
+ * Hue stays under 10° so a red shoe cannot match an orange ball.
+ */
+export const DEFAULT_TOLERANCE_LEVEL = 0.45;
+/** Hue window never reaches a red shoe. */
+export const MAX_HUE_TOLERANCE = 9;
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -88,11 +93,11 @@ export function hueDistance(a: number, b: number): number {
 
 export function toleranceFromLevel(level: number): ColorTolerance {
   const t = clamp(level, 0, 1);
-  // Kept narrow on purpose. A wide orange window also matches faces and arms.
+  // Hue stays tight. Saturation and brightness may fall a long way in shadow.
   return {
-    hue: 6 + t * 12,
-    sat: 0.1 + t * 0.18,
-    val: 0.22 + t * 0.32,
+    hue: Math.min(MAX_HUE_TOLERANCE, 5 + t * 4),
+    sat: 0.18 + t * 0.36,
+    val: 0.28 + t * 0.4,
   };
 }
 

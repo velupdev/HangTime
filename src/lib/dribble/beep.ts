@@ -58,6 +58,26 @@ export function playStall() {
   }
 }
 
+/** A short tick for 3, 2, 1, and a brighter one when the count starts. */
+export function playCountTick(step: "3" | "2" | "1" | "GO") {
+  const ctx = context();
+  if (!ctx) return;
+  if (ctx.state === "suspended") void ctx.resume();
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const freq = step === "3" ? 440 : step === "2" ? 554 : step === "1" ? 659 : 880;
+  osc.type = step === "GO" ? "triangle" : "sine";
+  osc.frequency.setValueAtTime(freq, now);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(step === "GO" ? 0.07 : 0.05, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + (step === "GO" ? 0.18 : 0.12));
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.2);
+}
+
 /** A brighter blip than a bounce, for a target hit. */
 export function playHit() {
   const ctx = context();

@@ -1,8 +1,7 @@
 import { AxisPicker, type MotionAxis } from "./axisPicker.ts";
 import { BounceDetector, type BouncePhase } from "./bounceDetector.ts";
-import { sampleColor, sampleIsSkin, toleranceFromLevel, type ColorTarget } from "./color.ts";
-import { fuseBallTrack, type AiBall } from "./hybrid.ts";
-import type { BallAi } from "./ball-ai.ts";
+import { CALIBRATE_CIRCLE, CalibrateHold, sampleBallInRect } from "./calibrate.ts";
+import { sampleColor, toleranceFromLevel, type ColorTarget } from "./color.ts";
 import {
   coverTransform,
   displayToSource,
@@ -12,7 +11,8 @@ import {
   type BufferRotation,
   type CoverTransform,
 } from "./geometry.ts";
-import { ColorTracker } from "./tracker.ts";
+import { BallSizeMemory, ColorTracker, lockNeedsMotion } from "./tracker.ts";
+import type { RegionSample } from "./calibrate.ts";
 
 export type HudSnapshot = {
   fps: number;
@@ -46,6 +46,8 @@ export type VisionSettings = {
   counting: boolean;
   debug: boolean;
   mirrored: boolean;
+  /** Hold-the-ball circle. Never set while a drill or the counter is running. */
+  calibrating: boolean;
 };
 
 export type FrameSource = {
@@ -85,11 +87,11 @@ export class VisionSession {
   private prior: { x: number; y: number } | null = null;
   private vx = 0;
   private vy = 0;
-  private adapted: ColorTarget | null = null;
-  private ballAi: BallAi | null = null;
-  private aiStarted = false;
-  private aiBusy = false;
-  private lastAi = 0;
+  private sizes = new BallSizeMemory();
+  private recentSpeed = 0;
+  private calmFrames = 0;
+  private calibrateHold = new CalibrateHold();
+  private calibrateSpot: { x: number; y: number } | null = null;
   private lastRadius = 12;
   private misses = 0;
   private axis: MotionAxis = "y";
@@ -123,7 +125,7 @@ export class VisionSession {
       stageH: number,
       now: number,
     ) => void;
-    onAdaptColor?: (color: ColorTarget) => void;
+    onCalibrate?: (update: { progress: number; sample: RegionSample | null }) => void;
   };
 
   constructor(els: {
@@ -139,68 +141,35 @@ export class VisionSession {
       stageH: number,
       now: number,
     ) => void;
-    onAdaptColor?: (color: ColorTarget) => void;
+    onCalibrate?: (update: { progress: number; sample: RegionSample | null }) => void;
   }) {
     this.els = els;
     this.processCtx = this.process.getContext("2d", { willReadFrequently: true });
-    this.kickAi();
   }
 
-  private kickAi() {
-    if (this.aiStarted || typeof window === "undefined") return;
-    this.aiStarted = true;
-    void import("./ball-ai.ts")
-      .then((mod) => mod.createBallAi())
-      .then((ai) => {
-        this.ballAi = ai;
-      })
-      .catch(() => {
-        this.ballAi = null;
-      });
-  }
-
-  private applyAi(ball: AiBall | null) {
-    const decision = fuseBallTrack({
-      ai: ball,
-      color: this.prior,
-      locked: this.prior != null && this.misses < 8,
-    });
-    if (decision.snap) {
-      this.prior = { x: decision.snap.x, y: decision.snap.y };
-      this.lastRadius = Math.max(8, decision.snap.radius);
-      this.vx = 0;
-      this.vy = 0;
-      this.misses = 0;
-    }
-    if (!decision.adaptColor || !ball || !this.lastImage) return;
-    const color = sampleColor(
-      this.lastImage.data,
-      this.lastImage.width,
-      this.lastImage.height,
-      ball.cx,
-      ball.cy,
-      Math.max(4, ball.radius * 0.45),
-    );
-    if (!color || sampleIsSkin(color)) return;
-    const previous = this.adapted;
-    this.adapted = color;
-    const shifted =
-      !previous ||
-      Math.abs(previous.h - color.h) > 2 ||
-      Math.abs(previous.s - color.s) > 0.04 ||
-      Math.abs(previous.v - color.v) > 0.04;
-    if (shifted) this.els.onAdaptColor?.(color);
+  /** Remember a ball measured in the calibrate circle, or loaded from this phone. */
+  rememberBall(sample: { area: number; radius: number }) {
+    this.sizes.area = sample.area;
+    this.sizes.radius = sample.radius;
+    this.lastArea = sample.area;
+    this.lastRadius = Math.max(8, sample.radius);
   }
 
   /** Drop the color lock and the in-progress bounce, but keep the score. */
   resetLock() {
     this.prior = null;
-    this.adapted = null;
     this.vx = 0;
     this.vy = 0;
+    this.recentSpeed = 0;
+    this.calmFrames = 0;
     this.misses = 0;
-    this.lastArea = 0;
     this.detector.reset();
+  }
+
+  /** Drop the learned size. Used when the player resets to the default orange ball. */
+  forgetBall() {
+    this.sizes.reset();
+    this.lastArea = 0;
   }
 
   /** After a tap, stay with the blob at that spot instead of jumping to a person. */
@@ -215,6 +184,52 @@ export class VisionSession {
 
   markTap(displayX: number, displayY: number, color: string | null) {
     this.tapMark = { x: displayX, y: displayY, until: performance.now() + 1400, color };
+  }
+
+  private lastProgress = -1;
+
+  /** Looks only inside the on-screen circle. Stays off while a drill is counting. */
+  private watchCalibration(image: ImageData, pw: number, ph: number, now: number) {
+    const overlay = this.els.getOverlay();
+    const oriented = this.sourceSize;
+    if (!overlay || oriented.width < 2 || oriented.height < 2) return;
+    const stageW = overlay.clientWidth;
+    const stageH = overlay.clientHeight;
+    if (stageW < 2 || stageH < 2) return;
+    const transform = coverTransform(oriented.width, oriented.height, stageW, stageH);
+    const mirrored = this.els.getSettings().mirrored;
+    const diameter = Math.min(stageW, stageH) * CALIBRATE_CIRCLE.radius * 2;
+    const cx = stageW * CALIBRATE_CIRCLE.cx;
+    const cy = stageH * CALIBRATE_CIRCLE.cy;
+    const box = { x: cx - diameter / 2, y: cy - diameter / 2, w: diameter, h: diameter };
+    const toProcess = (x: number, y: number) => {
+      const src = displayToSource(x, y, transform, mirrored, stageW);
+      return { x: (src.x / oriented.width) * pw, y: (src.y / oriented.height) * ph };
+    };
+    const a = toProcess(box.x, box.y);
+    const b = toProcess(box.x + box.w, box.y + box.h);
+    const sample = sampleBallInRect(image.data, pw, ph, {
+      x: Math.min(a.x, b.x),
+      y: Math.min(a.y, b.y),
+      w: Math.abs(b.x - a.x),
+      h: Math.abs(b.y - a.y),
+    });
+    let present = sample != null;
+    if (sample && this.calibrateSpot) {
+      const jump = Math.hypot(sample.cx - this.calibrateSpot.x, sample.cy - this.calibrateSpot.y);
+      if (jump > Math.max(8, sample.radius * 0.6)) present = false;
+    }
+    this.calibrateSpot = present && sample ? { x: sample.cx, y: sample.cy } : null;
+    const held = this.calibrateHold.push(present, now);
+    if (held.done || Math.abs(held.progress - this.lastProgress) >= 0.04) {
+      this.lastProgress = held.done ? 1 : held.progress;
+      this.els.onCalibrate?.({ progress: held.progress, sample: held.done && sample ? sample : null });
+    }
+    if (held.done) {
+      this.calibrateHold.reset();
+      this.calibrateSpot = null;
+      this.lastProgress = -1;
+    }
   }
 
   resetMotion() {
@@ -255,24 +270,8 @@ export class VisionSession {
     drawOriented(ctx2d, source.image, rotation, pw, ph);
     const image = ctx2d.getImageData(0, 0, pw, ph);
     this.lastImage = image;
-    if (this.ballAi && !this.aiBusy && (now - this.lastAi > 130 || !this.prior)) {
-      this.aiBusy = true;
-      this.lastAi = now;
-      const canvas = this.process;
-      void Promise.resolve()
-        .then(() => {
-          try {
-            return this.ballAi?.detect(canvas) ?? null;
-          } catch {
-            return null;
-          }
-        })
-        .then((ball) => this.applyAi(ball))
-        .finally(() => {
-          this.aiBusy = false;
-        });
-    }
     this.sourceSize = { width: oriented.width, height: oriented.height };
+    if (settings.calibrating && !settings.counting) this.watchCalibration(image, pw, ph, now);
 
     const diag = Math.hypot(pw, ph);
     const gate = this.prior ? Math.min(Math.max(24, this.lastRadius * 3), diag * 0.22) : 0;
@@ -281,15 +280,19 @@ export class VisionSession {
       ? { x: this.prior.x + this.vx, y: this.prior.y + this.vy }
       : null;
     const hit = this.tracker.find(image.data, pw, ph, {
-      target: this.adapted ?? settings.target,
+      target: settings.target,
       tolerance: toleranceFromLevel(settings.toleranceLevel),
-      minArea: this.lastArea > 0 ? Math.max(30, this.lastArea * 0.35) : 36,
+      minArea: this.sizes.area > 0 ? Math.max(30, this.sizes.area * 0.4) : 36,
       maxAreaRatio: 0.28,
       prior: predicted,
       anchor: this.prior,
       gatePx: gate,
-      areaHint: this.misses < 12 ? this.lastArea : null,
+      areaHint: this.misses < 12 ? this.sizes.area : null,
       blur: speed > 2.2,
+      requireMotion: lockNeedsMotion({
+        recentSpeed: this.recentSpeed,
+        calmFrames: this.calmFrames,
+      }),
     });
 
     if (hit) {
@@ -301,8 +304,9 @@ export class VisionSession {
       }
       this.misses = 0;
       this.prior = { x: hit.x, y: hit.y };
-      this.lastRadius = hit.radius;
-      this.lastArea = hit.area;
+      this.sizes.observe(hit.area, hit.radius);
+      this.lastRadius = this.sizes.radius || hit.radius;
+      this.lastArea = this.sizes.area || hit.area;
       const nextAxis = this.axisPicker.push(hit.x, hit.y);
       if (nextAxis !== this.axis) {
         this.axis = nextAxis;
@@ -315,12 +319,15 @@ export class VisionSession {
         this.prior = null;
         this.vx = 0;
         this.vy = 0;
-        this.lastArea = 0;
       } else {
         this.vx *= 0.85;
         this.vy *= 0.85;
       }
     }
+
+    const travel = Math.hypot(this.vx, this.vy);
+    this.recentSpeed = Math.max(travel, this.recentSpeed * 0.82);
+    this.calmFrames = travel < 1.4 ? this.calmFrames + 1 : 0;
 
     this.detector.setOptions({
       minAmplitudePx: settings.minAmplitudePx,

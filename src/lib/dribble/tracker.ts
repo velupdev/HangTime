@@ -106,7 +106,51 @@ export type TrackParams = {
   blur?: boolean;
   /** Last real ball center. The gate includes this point and `prior`. */
   anchor?: { x: number; y: number } | null;
+  /**
+   * The ball was just moving fast. A still blob in the gate is a shoe, not a hold.
+   * A hold is allowed only after the speed has fallen for a few frames.
+   */
+  requireMotion?: boolean;
 };
+
+/** Blobs smaller than this fraction of the learned ball are rejected, even while locked. */
+export const SIZE_FLOOR = 0.4;
+
+/** Speed, in process pixels per frame, that still counts as a bounce. */
+export const BOUNCE_SPEED = 2.8;
+
+export class BallSizeMemory {
+  area = 0;
+  radius = 0;
+
+  allows(area: number): boolean {
+    if (this.area <= 0) return true;
+    return area >= this.area * SIZE_FLOOR;
+  }
+
+  /** A smaller sighting may nudge the memory. It cannot replace it in one frame. */
+  observe(area: number, radius: number) {
+    if (!this.allows(area)) return;
+    if (this.area <= 0) {
+      this.area = area;
+      this.radius = radius;
+      return;
+    }
+    const alpha = area < this.area * 0.9 ? 0.05 : 0.15;
+    this.area = this.area * (1 - alpha) + area * alpha;
+    this.radius = this.radius * (1 - alpha) + radius * alpha;
+  }
+
+  reset() {
+    this.area = 0;
+    this.radius = 0;
+  }
+}
+
+/** Stillness is allowed only after a fast ball has slowed down on its own. */
+export function lockNeedsMotion(input: { recentSpeed: number; calmFrames: number }): boolean {
+  return input.recentSpeed >= BOUNCE_SPEED && input.calmFrames < 4;
+}
 
 /**
  * Finds the roundest large blob of the target color.
@@ -134,6 +178,9 @@ export class ColorTracker {
   private motion = new Float32Array(16 * 12);
   private prevLuma = new Uint8Array(16 * 12);
   private seenMotion = false;
+  private cachedHead: HeadBox | null = null;
+  private headAge = 4;
+  headScans = 0;
 
   find(
     data: Uint8ClampedArray,
@@ -278,7 +325,13 @@ export class ColorTracker {
     }
 
     const frameArea = width * height;
-    const head = findHeadBox(data, width, height);
+    this.headAge += 1;
+    if (this.headAge >= 4) {
+      this.cachedHead = findHeadBox(data, width, height);
+      this.headAge = 0;
+      this.headScans += 1;
+    }
+    const head = this.cachedHead;
     let bestRoot = 0;
     let bestArea = 0;
     let best: BallHit | null = null;
@@ -305,8 +358,7 @@ export class ColorTracker {
       const fill = area / (bw * bh);
       if (fill < (locked ? 0.3 : 0.46)) continue;
       if (params.areaHint && params.areaHint > 0) {
-        const floor = locked ? 0.18 : 0.35;
-        if (area > params.areaHint * 2.4 || area < params.areaHint * floor) continue;
+        if (area > params.areaHint * 2.4 || area < params.areaHint * SIZE_FLOOR) continue;
       }
       const cx = (this.sumX[root] ?? 0) / area;
       const cy = (this.sumY[root] ?? 0) / area;
@@ -318,6 +370,7 @@ export class ColorTracker {
       const roundness = fill * (1 - Math.min(1, Math.abs(aspect - 1)));
       let score = roundness * Math.sqrt(area);
       const motion = this.motionAt(cx, cy, width, height);
+      if (params.requireMotion && motion < 0.03) continue;
       if (params.prior && params.gatePx > 0) {
         const dist = Math.hypot(cx - params.prior.x, cy - params.prior.y);
         score /= 1 + dist / Math.max(8, params.gatePx);

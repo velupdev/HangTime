@@ -19,8 +19,13 @@ export function colorSourceLabel(calibrated: boolean): "Custom color" | "Default
  * Taps on the picture sample a color while a retap is armed, and also while
  * the session is idle so a paused screen can be corrected without a drill running.
  */
-export function tapSamplesColor(input: { armTap: boolean; phase: SessionPhase }): boolean {
+export function tapSamplesColor(input: {
+  armTap: boolean;
+  phase: SessionPhase;
+  calibrating?: boolean;
+}): boolean {
   if (input.armTap) return true;
+  if (input.calibrating) return false;
   return input.phase === "idle";
 }
 
