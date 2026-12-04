@@ -40,8 +40,15 @@ function TuneSlider({
   );
 }
 
+function formatRate(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return value.toFixed(1);
+}
+
 function DebugPanel({
   hud,
+  fpsAsked,
+  cameraFps,
   amplitude,
   cooldown,
   tolerance,
@@ -54,6 +61,8 @@ function DebugPanel({
   onTolerance,
 }: {
   hud: HudSnapshot;
+  fpsAsked: number | null;
+  cameraFps: number | null;
   amplitude: number;
   cooldown: number;
   tolerance: number;
@@ -71,15 +80,29 @@ function DebugPanel({
       <div className="flex items-end justify-between gap-3">
         <div>
           <p className="text-xs font-semibold tracking-wide text-paper/60 uppercase">
-            Frames / sec
+            Processing
           </p>
-          <p className="font-display text-4xl leading-none tabular-nums">{Math.round(hud.fps)}</p>
+          <p className="font-display text-4xl leading-none tabular-nums">{formatRate(hud.fps)}</p>
         </div>
         <p className="text-right text-sm font-semibold">
           {hud.coasting ? "Coasting through a bounce" : hud.found ? "Ball in view" : "No ball"}
           <span className="mt-1 block text-xs font-medium text-paper/70">Watching {axis}</span>
         </p>
       </div>
+      <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
+        <div>
+          <dt className="text-paper/60">Asked</dt>
+          <dd className="font-semibold tabular-nums">{fpsAsked == null ? "default" : formatRate(fpsAsked)}</dd>
+        </div>
+        <div>
+          <dt className="text-paper/60">Camera</dt>
+          <dd className="font-semibold tabular-nums">{formatRate(cameraFps)}</dd>
+        </div>
+        <div>
+          <dt className="text-paper/60">Running</dt>
+          <dd className="font-semibold tabular-nums">{formatRate(hud.fps)}</dd>
+        </div>
+      </dl>
       <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
         <div className="flex justify-between gap-2">
           <dt className="text-paper/60">x</dt>

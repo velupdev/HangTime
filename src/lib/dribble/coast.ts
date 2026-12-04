@@ -30,6 +30,23 @@ export function stepCoast(
 }
 
 /**
+ * Advance the coast by `scale` tuned frames (1 at 30fps). One tuned frame
+ * matches `stepCoast(..., 1)`.
+ */
+export function stepCoastFor(body: CoastBody, scale: number, floorY: number): CoastBody {
+  if (scale === 1) return stepCoast(body, 1, floorY);
+  let { x, y, vx, vy } = body;
+  vy += COAST_GRAVITY * scale;
+  x += vx * scale;
+  y += vy * scale;
+  if (y >= floorY && vy > 0) {
+    y = floorY;
+    vy = -Math.abs(vy) * 0.72;
+  }
+  return { x, y, vx, vy };
+}
+
+/**
  * During a bounce, a blob counts only if it sits on the predicted path,
  * is about the learned ball size, and is actually moving.
  */

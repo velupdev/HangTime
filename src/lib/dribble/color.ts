@@ -180,17 +180,20 @@ export function adaptBallColor(
   current: ColorTarget,
   sample: ColorTarget,
   moving: boolean,
+  scale = 1,
 ): ColorTarget {
   if (!moving) return current;
   const maxHue = 4;
-  let hue = wrapHue(current.h + signedHueDelta(current.h, sample.h) * 0.15);
+  const hueStep = scale === 1 ? 0.15 : 1 - Math.pow(1 - 0.15, scale);
+  const toneStep = scale === 1 ? 0.12 : 1 - Math.pow(1 - 0.12, scale);
+  let hue = wrapHue(current.h + signedHueDelta(current.h, sample.h) * hueStep);
   const fromAnchor = signedHueDelta(anchor.h, hue);
   if (fromAnchor > maxHue) hue = wrapHue(anchor.h + maxHue);
   if (fromAnchor < -maxHue) hue = wrapHue(anchor.h - maxHue);
   return {
     h: hue,
-    s: clamp(current.s + (sample.s - current.s) * 0.12, 0.15, anchor.s + 0.08),
-    v: clamp(current.v + (sample.v - current.v) * 0.12, 0.08, anchor.v + 0.06),
+    s: clamp(current.s + (sample.s - current.s) * toneStep, 0.15, anchor.s + 0.08),
+    v: clamp(current.v + (sample.v - current.v) * toneStep, 0.08, anchor.v + 0.06),
   };
 }
 
