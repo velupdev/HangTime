@@ -254,6 +254,34 @@ describe("hit detection", () => {
     expect(waiting.hits).toBe(1);
   });
 
+  it("does not let a second downward sample in the same pass score when the gap ends", () => {
+    const hits = new TargetHits();
+    expect(hits.push(false, 0, "left-hip", "below")).toBe(false);
+    expect(hits.push(true, 200, "left-hip", "none", false, true)).toBe(true);
+    expect(hits.push(false, 240, "left-hip", "below")).toBe(false);
+    expect(hits.push(true, 300, "left-hip", "none", false, true)).toBe(false);
+    expect(hits.push(true, 420, "left-hip", "none", false, true)).toBe(false);
+    expect(hits.push(false, 500, "left-hip", "below")).toBe(false);
+    expect(hits.push(true, 700, "left-hip", "none", false, true)).toBe(true);
+  });
+
+  it("counts one dribble once when the ball returns up through the same box", () => {
+    const round = new DrillRound("pound-crossover");
+    expect(round.cue()).toBe("Right ×2");
+    expect(round.update(false, 0, "below")).toBe(false);
+    expect(round.update(true, 200, "none", false, true)).toBe(true);
+    expect(round.hits).toBe(1);
+    expect(round.cue()).toBe("Right ×1");
+    expect(round.update(false, 280, "below")).toBe(false);
+    expect(round.update(true, 400, "none", false, false)).toBe(false);
+    expect(round.hits).toBe(1);
+    expect(round.cue()).toBe("Right ×1");
+    expect(round.update(false, 520, "above")).toBe(false);
+    expect(round.update(true, 700, "none", false, true)).toBe(true);
+    expect(round.hits).toBe(2);
+    expect(round.cue()).toBe("Cross");
+  });
+
   it("does not count a ball that leaves through the top and comes back down", () => {
     const round = new DrillRound("pound-crossover", { pounds: 1 });
     expect(round.update(false, 0, "below")).toBe(false);

@@ -48,7 +48,36 @@ export function candidateNearCoast(input: {
   if (input.motion < 0.03) return false;
   if (input.protectedRadius > 0) {
     const ratio = input.radius / input.protectedRadius;
-    if (ratio < 0.5 || ratio > 1.8) return false;
+    if (ratio < 0.22 || ratio > 3.2) return false;
   }
   return true;
+}
+
+/**
+ * A coast should give the ring back to a real ball that is low in the picture,
+ * even when the predicted bounce has already started back up toward the hand.
+ */
+export function acceptCoastHandoff(input: {
+  x: number;
+  y: number;
+  radius: number;
+  motion: number;
+  predictedX: number;
+  predictedY: number;
+  protectedRadius: number;
+  gate: number;
+  fallX: number;
+  fallY: number;
+  floorY: number;
+}): boolean {
+  if (input.motion < 0.025) return false;
+  if (input.protectedRadius > 0) {
+    const ratio = input.radius / input.protectedRadius;
+    if (ratio < 0.22 || ratio > 3.4) return false;
+  }
+  const dist = Math.hypot(input.x - input.predictedX, input.y - input.predictedY);
+  if (dist <= input.gate * 1.8) return true;
+  const low = input.y > input.fallY + 6 && input.y <= input.floorY + 6;
+  const onLine = Math.abs(input.x - input.fallX) <= Math.max(input.gate, 32);
+  return low && onLine;
 }

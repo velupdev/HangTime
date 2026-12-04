@@ -469,6 +469,7 @@ export class TargetHits {
     boxKey: string,
     exit: BoxExit = "none",
     floorEdge = false,
+    movingDown = true,
   ): boolean {
     const rearms = exit === "below" || (floorEdge && exit === "side");
     if (boxKey !== this.boxKey) {
@@ -484,18 +485,20 @@ export class TargetHits {
       return false;
     }
     if (!overlapping || rearms) {
-      if (rearms) {
-        this.latched = false;
-        this.armed = true;
-      }
+      if (rearms) this.armed = true;
+      this.latched = false;
       return false;
     }
-    if (!this.armed || this.latched) {
+    // One dribble is one count. The way back up through the same box does not score.
+    if (!this.armed || this.latched || !movingDown) {
       this.latched = true;
       return false;
     }
     const previous = this.lastCountAt.get(boxKey) ?? -1_000_000;
-    if (now - previous < HIT_GAP_MS) return false;
+    if (now - previous < HIT_GAP_MS) {
+      this.latched = true;
+      return false;
+    }
     this.latched = true;
     this.armed = false;
     this.scored = true;
@@ -587,10 +590,11 @@ export class DrillRound {
     now: number,
     exit: BoxExit = "none",
     floorEdge = false,
+    movingDown = true,
   ): boolean {
     const step = this.step();
     const boxKey = `${step.side}-${step.height}`;
-    if (!this.sensor.push(overlapping, now, boxKey, exit, floorEdge)) return false;
+    if (!this.sensor.push(overlapping, now, boxKey, exit, floorEdge, movingDown)) return false;
     if (this.lastHitAt != null) {
       const split = now - this.lastHitAt;
       this.splits.push(split);
