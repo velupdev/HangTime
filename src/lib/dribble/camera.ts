@@ -1,7 +1,26 @@
 export type Facing = "user" | "environment";
 
+/** Video constraints. `fps` null is the shipped camera: 30fps, and no higher. */
+export function cameraVideoConstraints(facing: Facing, fps: number | null): MediaTrackConstraints {
+  const front = facing === "user";
+  return {
+    facingMode: { ideal: facing },
+    width: { ideal: front ? 960 : 1280 },
+    height: { ideal: 720 },
+    frameRate: fps == null ? { ideal: 30, max: 30 } : { ideal: fps },
+  };
+}
+
+export function trackFrameRate(stream: MediaStream | null): number | null {
+  const rate = stream?.getVideoTracks()[0]?.getSettings().frameRate;
+  if (rate == null || !Number.isFinite(rate) || rate <= 0) return null;
+  return rate;
+}
+
 export async function openCamera(
   facing: Facing,
+  fps?: number | null,
+  getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>,
 ): Promise<{ stream: MediaStream; facing: Facing; fellBack: boolean }> {
   if (!window.isSecureContext) {
     throw new Error(
@@ -14,13 +33,32 @@ export async function openCamera(
     );
   }
 
+  const request = getUserMedia ?? ((constraints) => navigator.mediaDevices.getUserMedia(constraints));
+  return requestCamera(facing, fps ?? null, request);
+}
+
+/** Opens a camera. A refused frame rate falls back to the 30fps cap. */
+export async function requestCamera(
+  facing: Facing,
+  fps: number | null,
+  request: (constraints: MediaStreamConstraints) => Promise<MediaStream>,
+): Promise<{ stream: MediaStream; facing: Facing; fellBack: boolean }> {
+  if (fps != null) {
+    try {
+      const stream = await request({ audio: false, video: cameraVideoConstraints(facing, fps) });
+      return { stream, facing: reportedFacing(stream, facing), fellBack: false };
+    } catch {
+      // The phone or the browser refused that rate. Use the normal camera.
+    }
+  }
+
   try {
-    const stream = await requestFacing(facing);
+    const stream = await request({ audio: false, video: cameraVideoConstraints(facing, null) });
     return { stream, facing: reportedFacing(stream, facing), fellBack: false };
   } catch {
     const other: Facing = facing === "user" ? "environment" : "user";
     try {
-      const stream = await requestFacing(other);
+      const stream = await request({ audio: false, video: cameraVideoConstraints(other, null) });
       return { stream, facing: reportedFacing(stream, other), fellBack: true };
     } catch (inner) {
       throw new Error(cameraErrorMessage(inner));
@@ -30,21 +68,6 @@ export async function openCamera(
 
 export function stopStream(stream: MediaStream | null) {
   stream?.getTracks().forEach((track) => track.stop());
-}
-
-function requestFacing(facing: Facing) {
-  // Front cameras often drop frames if asked for a big picture. Ideal, not exact,
-  // so a phone that only has 24fps or 720p still opens.
-  const front = facing === "user";
-  return navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: {
-      facingMode: { ideal: facing },
-      width: { ideal: front ? 960 : 1280 },
-      height: { ideal: 720 },
-      frameRate: { ideal: 30, max: 30 },
-    },
-  });
 }
 
 function reportedFacing(stream: MediaStream, fallback: Facing): Facing {

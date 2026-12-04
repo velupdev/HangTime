@@ -383,6 +383,9 @@ describe("ColorTracker", () => {
     for (let i = 0; i < 8; i++) tracker.find(data, 96, 72, params());
     const elapsed = performance.now() - started;
     expect(tracker.headScans).toBe(2);
+    const paced = new ColorTracker();
+    for (let i = 0; i < 8; i++) paced.find(data, 96, 72, params({ frameScale: 0.5 }));
+    expect(paced.headScans).toBe(1);
     console.log(
       `color tracker ${elapsed.toFixed(2)} ms for 8 frames on 96x72 (${(elapsed / 8).toFixed(2)} ms/frame), head scans ${tracker.headScans}`,
     );

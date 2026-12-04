@@ -5,7 +5,8 @@ import { HomeScreen } from "@/components/dribble/HomeScreen";
 import { SessionChrome } from "@/components/dribble/SessionChrome";
 import { playBounce, playCountTick, playHit, playStall, primeAudio } from "@/lib/dribble/beep";
 import { ARM_MS, CHALLENGE_MS, armLabel, challengeSecondsLeft } from "@/lib/dribble/challenge";
-import { openCamera, stopStream, type Facing } from "@/lib/dribble/camera";
+import { openCamera, stopStream, trackFrameRate, type Facing } from "@/lib/dribble/camera";
+import { parseFpsQuery } from "@/lib/dribble/frameRate";
 import { cssColor, ORANGE_BALL, sampleIsSkin, type ColorTarget } from "@/lib/dribble/color";
 import {
   RETAP_PROMPT,
@@ -137,6 +138,11 @@ export default function DribbleLab({
     if (typeof window === "undefined") return false;
     return new URLSearchParams(window.location.search).get("debug") === "1";
   });
+  const [requestedFps] = useState<number | null>(() => {
+    if (typeof window === "undefined") return null;
+    return parseFpsQuery(window.location.search);
+  });
+  const [cameraFps, setCameraFps] = useState<number | null>(null);
   const [sound, setSound] = useState(true);
   const [hud, setHud] = useState<HudSnapshot>(EMPTY_HUD);
   const [demoTruth, setDemoTruth] = useState<number | null>(null);
@@ -227,6 +233,7 @@ export default function DribbleLab({
     mirrored: false,
     calibrating: false,
     learnSize: false,
+    pace: requestedFps != null,
   });
   const readSourceRef = useRef<() => Parameters<VisionSession["tick"]>[1]>(() => null);
   const onFrameRef = useRef<(now: number) => void>(() => {});
@@ -718,6 +725,7 @@ export default function DribbleLab({
     cameraGen.current += 1;
     stopStream(streamRef.current);
     streamRef.current = null;
+    setCameraFps(null);
     const video = videoRef.current;
     if (video) video.srcObject = null;
     setCameraState("off");
@@ -756,7 +764,7 @@ export default function DribbleLab({
     void holdWake();
     try {
       stopStream(streamRef.current);
-      const opened = await openCamera(nextFacing);
+      const opened = await openCamera(nextFacing, requestedFps);
       if (gen !== cameraGen.current) {
         stopStream(opened.stream);
         return;
@@ -777,6 +785,7 @@ export default function DribbleLab({
       }
       setActualFacing(opened.facing);
       setFellBack(opened.fellBack);
+      setCameraFps(trackFrameRate(opened.stream));
       setCameraState("on");
       sessionRef.current?.resetMotion();
       if (ballProfileRef.current) sessionRef.current?.rememberBall(ballProfileRef.current);
@@ -873,6 +882,7 @@ export default function DribbleLab({
       mirrored: mode === "demo" || actualFacing === "user",
       calibrating: calibratingRef.current,
       learnSize: phase === "drill",
+      pace: requestedFps != null,
     };
     swapRef.current = swapSides;
     zonesRef.current = zones;
@@ -1109,7 +1119,18 @@ export default function DribbleLab({
   useEffect(() => {
     if (screen !== "session") return;
     let raf = 0;
+    let vfc = 0;
     let stopped = false;
+    const schedule = () => {
+      if (stopped) return;
+      const video = videoRef.current;
+      const paced = requestedFps != null && modeRef.current === "camera";
+      if (paced && video?.srcObject && typeof video.requestVideoFrameCallback === "function") {
+        vfc = video.requestVideoFrameCallback(loop);
+        return;
+      }
+      raf = requestAnimationFrame(loop);
+    };
     const loop = (now: number) => {
       if (stopped) return;
       if (!sessionRef.current) {
@@ -1136,14 +1157,15 @@ export default function DribbleLab({
         if (ballProfileRef.current) sessionRef.current.rememberBall(ballProfileRef.current);
       }
       sessionRef.current.tick(now, readSourceRef.current());
-      raf = requestAnimationFrame(loop);
+      schedule();
     };
-    raf = requestAnimationFrame(loop);
+    schedule();
     return () => {
       stopped = true;
       cancelAnimationFrame(raf);
+      videoRef.current?.cancelVideoFrameCallback?.(vfc);
     };
-  }, [screen]);
+  }, [screen, requestedFps, mode]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1233,6 +1255,8 @@ export default function DribbleLab({
           debug={debug}
           sound={sound}
           hud={hud}
+          fpsAsked={requestedFps}
+          cameraFps={cameraFps}
           demoTruth={
             mode === "demo" && demoTruth != null && (counting || count > 0)
               ? Math.max(0, demoTruth - truthBase)

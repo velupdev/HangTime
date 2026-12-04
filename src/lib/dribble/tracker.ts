@@ -5,6 +5,7 @@ import {
   type ColorTarget,
   type ColorTolerance,
 } from "./color.ts";
+import { blendMotion } from "./frameRate.ts";
 
 export type BallHit = {
   /** Center, in pixels of the small processed frame. */
@@ -118,6 +119,11 @@ export type TrackParams = {
   sizeCeil?: number;
   /** Fast blur may shrink or stretch the blob. Size then only rejects extremes. */
   sizeSoft?: boolean;
+  /**
+   * Tuned frames since the previous picture. Omit or pass 1 to keep the
+   * 30fps motion blend and the every-fourth-frame head scan.
+   */
+  frameScale?: number;
 };
 
 /** Blobs smaller than this fraction of the learned ball are rejected, even while locked. */
@@ -144,7 +150,7 @@ export class BallSizeMemory {
   }
 
   /** A smaller sighting may nudge the memory. It cannot replace it in one frame. */
-  observe(area: number, radius: number) {
+  observe(area: number, radius: number, scale = 1) {
     if (this.pinnedArea > 0 && (area < this.pinnedArea * 0.4 || area > this.pinnedArea * 2.2)) {
       return;
     }
@@ -155,8 +161,9 @@ export class BallSizeMemory {
       return;
     }
     const alpha = area < this.area * 0.9 ? 0.05 : 0.15;
-    this.area = this.area * (1 - alpha) + area * alpha;
-    this.radius = this.radius * (1 - alpha) + radius * alpha;
+    const used = scale === 1 ? alpha : 1 - Math.pow(1 - alpha, scale);
+    this.area = this.area * (1 - used) + area * used;
+    this.radius = this.radius * (1 - used) + radius * used;
   }
 
   reset() {
@@ -211,7 +218,7 @@ export class ColorTracker {
     this.ensure(width, height);
     const { match, dilated, labels } = this;
 
-    this.updateMotion(data, width, height);
+    this.updateMotion(data, width, height, params.frameScale ?? 1);
     const blur = Boolean(params.blur && params.gatePx > 0 && (params.prior || params.anchor));
     const gate2 = params.gatePx * params.gatePx;
     const nearGate = (x: number, y: number) => {
@@ -344,7 +351,7 @@ export class ColorTracker {
     }
 
     const frameArea = width * height;
-    this.headAge += 1;
+    this.headAge += params.frameScale != null && params.frameScale !== 1 ? params.frameScale : 1;
     if (this.headAge >= 4) {
       this.cachedHead = findHeadBox(data, width, height);
       this.headAge = 0;
@@ -434,7 +441,7 @@ export class ColorTracker {
     return this.motion[gy * cols + gx] ?? 0;
   }
 
-  private updateMotion(data: Uint8ClampedArray, width: number, height: number) {
+  private updateMotion(data: Uint8ClampedArray, width: number, height: number, scale = 1) {
     const cols = this.motionCols;
     const rows = this.motionRows;
     const n = cols * rows;
@@ -458,7 +465,9 @@ export class ColorTracker {
       const luma = (sum[i] ?? 0) / Math.max(1, count[i] ?? 1);
       const prev = this.prevLuma[i] ?? 0;
       const delta = this.seenMotion ? Math.abs(luma - prev) / 255 : 0;
-      this.motion[i] = (this.motion[i] ?? 0) * 0.45 + delta;
+      const previous = this.motion[i] ?? 0;
+      this.motion[i] =
+        scale === 1 ? previous * 0.45 + delta : blendMotion(previous, delta, scale);
       this.prevLuma[i] = luma;
     }
     this.seenMotion = true;

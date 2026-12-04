@@ -23,19 +23,19 @@ export class AxisPicker {
     this.ready = false;
   }
 
-  push(x: number, y: number): MotionAxis {
+  push(x: number, y: number, scale = 1): MotionAxis {
     if (!this.ready) {
       this.slowX = x;
       this.slowY = y;
       this.ready = true;
       return this.axis;
     }
-    const baseline = 0.08;
+    const baseline = scale === 1 ? 0.08 : 1 - Math.pow(1 - 0.08, scale);
     this.slowX += baseline * (x - this.slowX);
     this.slowY += baseline * (y - this.slowY);
     const fx = x - this.slowX;
     const fy = y - this.slowY;
-    const blend = 0.06;
+    const blend = scale === 1 ? 0.06 : 1 - Math.pow(1 - 0.06, scale);
     this.varX = (1 - blend) * this.varX + blend * fx * fx;
     this.varY = (1 - blend) * this.varY + blend * fy * fy;
     // Don't flip because of a tiny shiver. 1.6× keeps the choice steady.

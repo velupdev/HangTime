@@ -41,6 +41,11 @@ function DockButton({ className, ...props }: ComponentProps<typeof Button>) {
   );
 }
 
+function formatFps(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return value.toFixed(1);
+}
+
 function SessionChrome({
   mode,
   cameraState,
@@ -66,6 +71,8 @@ function SessionChrome({
   debug,
   sound,
   hud,
+  fpsAsked,
+  cameraFps,
   demoTruth,
   tapMessage,
   sourceReady,
@@ -122,6 +129,8 @@ function SessionChrome({
   debug: boolean;
   sound: boolean;
   hud: HudSnapshot;
+  fpsAsked: number | null;
+  cameraFps: number | null;
   demoTruth: number | null;
   tapMessage: string | null;
   sourceReady: boolean;
@@ -235,6 +244,11 @@ function SessionChrome({
             </div>
           ) : null}
         </div>
+        {fpsAsked != null ? (
+          <p className="mt-1 w-fit rounded-full bg-ink/75 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-paper/90">
+            {formatFps(fpsAsked)} asked · {formatFps(cameraFps)} camera · {formatFps(hud.fps)} running
+          </p>
+        ) : null}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <p
             className="flex max-w-[18rem] items-center gap-2 rounded-full bg-ink/80 px-3 py-1.5 text-sm font-semibold text-paper"
@@ -428,6 +442,8 @@ function SessionChrome({
             <div className="pointer-events-auto max-h-[min(16rem,38dvh)] overflow-y-auto rounded-2xl">
               <DebugPanel
                 hud={hud}
+                fpsAsked={fpsAsked}
+                cameraFps={cameraFps}
                 amplitude={amplitude}
                 cooldown={cooldown}
                 tolerance={tolerance}

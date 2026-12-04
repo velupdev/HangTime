@@ -16,7 +16,8 @@ import {
   type BufferRotation,
   type CoverTransform,
 } from "./geometry.ts";
-import { acceptCoastHandoff, COAST_MS, stepCoast } from "./coast.ts";
+import { acceptCoastHandoff, COAST_MS, stepCoast, stepCoastFor } from "./coast.ts";
+import { decayKeep, ema, frameScale, NOMINAL_FRAME_MS, perNominalFrame, sampleAlpha } from "./frameRate.ts";
 import { BallSizeMemory, ColorTracker, lockNeedsMotion } from "./tracker.ts";
 import type { RegionSample } from "./calibrate.ts";
 
@@ -58,6 +59,11 @@ export type VisionSettings = {
   calibrating: boolean;
   /** Only a running drill may nudge the learned ball size, and only a little. */
   learnSize: boolean;
+  /**
+   * `?fps=` is set. Thresholds follow the clock. Off, every formula stays
+   * the per-frame math tuned at 30fps.
+   */
+  pace: boolean;
 };
 
 export type FrameSource = {
@@ -115,6 +121,7 @@ export class VisionSession {
   private frames = 0;
   private fpsStamp = 0;
   private fps = 0;
+  private lastPace = 0;
   private lastHud = 0;
   private lastFound = false;
   private lastImage: ImageData | null = null;
@@ -258,6 +265,14 @@ export class VisionSession {
     this.axis = "y";
     this.trace = [];
     this.lastMediaTime = -1;
+    this.lastPace = 0;
+  }
+
+  /** Tuned frames since the previous picture. The first picture counts as 30fps. */
+  private paceScale(now: number): number {
+    const dt = this.lastPace > 0 ? now - this.lastPace : NOMINAL_FRAME_MS;
+    this.lastPace = now;
+    return frameScale(dt);
   }
 
   tick(now: number, source: FrameSource | null) {
@@ -294,22 +309,33 @@ export class VisionSession {
     if (settings.calibrating && !settings.counting) this.watchCalibration(image, pw, ph, now);
 
     const diag = Math.hypot(pw, ph);
+    const scale = settings.pace ? this.paceScale(now) : 1;
     const speed = Math.hypot(this.vx, this.vy);
     const fast = speed > 2.2;
     const dropping = fast && this.vy > 0.8;
     const coastActive = now < this.coastUntil;
     const floorY = ph - 3;
+    const coastBody = { x: this.prior?.x ?? 0, y: this.prior?.y ?? 0, vx: this.vx, vy: this.vy };
     const predictedBody =
       this.prior == null
         ? null
         : dropping || coastActive
-          ? stepCoast({ x: this.prior.x, y: this.prior.y, vx: this.vx, vy: this.vy }, 1, floorY)
-          : {
-              x: this.prior.x + this.vx,
-              y: this.prior.y + this.vy,
-              vx: this.vx,
-              vy: this.vy,
-            };
+          ? scale === 1
+            ? stepCoast(coastBody, 1, floorY)
+            : stepCoastFor(coastBody, scale, floorY)
+          : scale === 1
+            ? {
+                x: this.prior.x + this.vx,
+                y: this.prior.y + this.vy,
+                vx: this.vx,
+                vy: this.vy,
+              }
+            : {
+                x: this.prior.x + this.vx * scale,
+                y: this.prior.y + this.vy * scale,
+                vx: this.vx,
+                vy: this.vy,
+              };
     const predicted = predictedBody ? { x: predictedBody.x, y: predictedBody.y } : null;
     const recovering = coastActive && this.prior != null;
     const fallX = this.fallFrom?.x ?? predicted?.x ?? this.prior?.x ?? 0;
@@ -331,6 +357,7 @@ export class VisionSession {
       gatePx: gate,
       areaHint: this.misses < 12 ? this.sizes.area : null,
       blur: fast,
+      frameScale: settings.pace && scale !== 1 ? scale : undefined,
       requireMotion:
         dropping ||
         coastActive ||
@@ -367,16 +394,21 @@ export class VisionSession {
     if (hit && this.prior) {
       const dx = hit.x - this.prior.x;
       const dy = hit.y - this.prior.y;
+      const ndx = perNominalFrame(dx, scale);
+      const ndy = perNominalFrame(dy, scale);
       if (fast) {
-        this.vx = dx;
-        this.vy = dy;
+        this.vx = ndx;
+        this.vy = ndy;
+      } else if (scale === 1) {
+        this.vx = this.vx * 0.65 + ndx * 0.35;
+        this.vy = this.vy * 0.65 + ndy * 0.35;
       } else {
-        this.vx = this.vx * 0.65 + dx * 0.35;
-        this.vy = this.vy * 0.65 + dy * 0.35;
+        this.vx = ema(this.vx, ndx, 0.65, scale);
+        this.vy = ema(this.vy, ndy, 0.65, scale);
       }
       this.misses = 0;
       this.prior = { x: hit.x, y: hit.y };
-      if (settings.learnSize) this.sizes.observe(hit.area, hit.radius);
+      if (settings.learnSize) this.sizes.observe(hit.area, hit.radius, scale);
       this.lastRadius = this.sizes.radius || hit.radius;
       this.lastArea = this.sizes.area || hit.area;
       this.coastUntil = 0;
@@ -391,9 +423,9 @@ export class VisionSession {
           hit.y,
           Math.max(3, hit.radius * 0.45),
         );
-        if (seen) this.frozen = adaptBallColor(this.anchorColor, this.frozen, seen, true);
+        if (seen) this.frozen = adaptBallColor(this.anchorColor, this.frozen, seen, true, scale);
       }
-      const nextAxis = this.axisPicker.push(hit.x, hit.y);
+      const nextAxis = this.axisPicker.push(hit.x, hit.y, scale);
       if (nextAxis !== this.axis) {
         this.axis = nextAxis;
         this.detector.reset();
@@ -401,7 +433,7 @@ export class VisionSession {
     } else if (hit) {
       this.misses = 0;
       this.prior = { x: hit.x, y: hit.y };
-      if (settings.learnSize) this.sizes.observe(hit.area, hit.radius);
+      if (settings.learnSize) this.sizes.observe(hit.area, hit.radius, scale);
       this.lastRadius = this.sizes.radius || hit.radius;
       this.lastArea = this.sizes.area || hit.area;
       this.coastUntil = 0;
@@ -410,39 +442,43 @@ export class VisionSession {
     } else if (this.prior && (dropping || coastActive)) {
       if (!this.fallFrom) this.fallFrom = { x: this.prior.x, y: this.prior.y };
       if (this.coastUntil < now) this.coastUntil = now + COAST_MS;
-      const stepped = stepCoast(
-        { x: this.prior.x, y: this.prior.y, vx: this.vx, vy: this.vy },
-        1,
-        floorY,
-      );
+      const stepped =
+        scale === 1
+          ? stepCoast({ x: this.prior.x, y: this.prior.y, vx: this.vx, vy: this.vy }, 1, floorY)
+          : stepCoastFor({ x: this.prior.x, y: this.prior.y, vx: this.vx, vy: this.vy }, scale, floorY);
       this.vx = stepped.vx;
       this.vy = stepped.vy;
       this.prior = { x: stepped.x, y: stepped.y };
       this.coasting = true;
       coastPoint = { x: stepped.x, y: stepped.y };
-      this.misses += 1;
+      this.misses += scale === 1 ? 1 : scale;
     } else {
       this.coasting = false;
       this.fallFrom = null;
-      this.misses += 1;
+      this.misses += scale === 1 ? 1 : scale;
       if (this.misses > 25) {
         this.prior = null;
         this.vx = 0;
         this.vy = 0;
         this.coastUntil = 0;
-      } else {
+      } else if (scale === 1) {
         this.vx *= 0.85;
         this.vy *= 0.85;
+      } else {
+        const keep = decayKeep(0.85, scale);
+        this.vx *= keep;
+        this.vy *= keep;
       }
     }
 
     const travel = Math.hypot(this.vx, this.vy);
-    this.recentSpeed = Math.max(travel, this.recentSpeed * 0.82);
-    this.calmFrames = travel < 1.4 ? this.calmFrames + 1 : 0;
+    this.recentSpeed = Math.max(travel, this.recentSpeed * (scale === 1 ? 0.82 : decayKeep(0.82, scale)));
+    this.calmFrames = travel < 1.4 ? this.calmFrames + (scale === 1 ? 1 : scale) : 0;
 
     this.detector.setOptions({
       minAmplitudePx: settings.minAmplitudePx,
       cooldownMs: settings.cooldownMs,
+      ...(settings.pace && scale !== 1 ? { smoothAlpha: sampleAlpha(0.5, scale) } : {}),
     });
     const signal = hit ? (this.axis === "y" ? hit.y : hit.x) : null;
     const sample = this.detector.push(now, signal);
