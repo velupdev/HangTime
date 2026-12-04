@@ -203,6 +203,10 @@ export default function DribbleLab({
   const screenRef = useRef<"home" | "session">("home");
   const armTapRef = useRef(false);
   const calibratingRef = useRef(false);
+  const armStageRef = useRef<"position" | "acquire" | "countdown">("countdown");
+  const [prep, setPrep] = useState<"off" | "position" | "acquire" | "countdown">("off");
+  const [armTitle, setArmTitle] = useState("");
+  const [showCircle, setShowCircle] = useState(false);
   const ballProfileRef = useRef(loadBallProfile());
   const readyTimer = useRef(0);
   const soundRef = useRef(true);
@@ -222,6 +226,7 @@ export default function DribbleLab({
     debug: false,
     mirrored: false,
     calibrating: false,
+    learnSize: false,
   });
   const readSourceRef = useRef<() => Parameters<VisionSession["tick"]>[1]>(() => null);
   const onFrameRef = useRef<(now: number) => void>(() => {});
@@ -277,16 +282,19 @@ export default function DribbleLab({
     armTapRef.current = false;
   }
 
-  function applyBall(sample: {
-    h: number;
-    s: number;
-    v: number;
-    area: number;
-    radius: number;
-    hueSpread: number;
-    cx?: number;
-    cy?: number;
-  }) {
+  function applyBall(
+    sample: {
+      h: number;
+      s: number;
+      v: number;
+      area: number;
+      radius: number;
+      hueSpread: number;
+      cx?: number;
+      cy?: number;
+    },
+    announce = true,
+  ) {
     const saved = saveBallProfile({
       h: sample.h,
       s: sample.s,
@@ -301,6 +309,7 @@ export default function DribbleLab({
     sessionRef.current?.rememberBall(saved);
     if (sample.cx != null && sample.cy != null) sessionRef.current?.lockAt(sample.cx, sample.cy);
     closeCalibrate();
+    if (!announce) return;
     setBallReady(true);
     window.clearTimeout(readyTimer.current);
     readyTimer.current = window.setTimeout(() => setBallReady(false), 1000);
@@ -397,7 +406,7 @@ export default function DribbleLab({
     stopCounting();
   }
 
-  function savePending() {
+  function savePending(thenReplay = false) {
     const round = pendingRef.current;
     const id = savePlayerIdRef.current;
     if (!round || !shouldStoreRound("completed") || !plusRef.current) return;
@@ -422,7 +431,8 @@ export default function DribbleLab({
     })
       .then(() => {
         onSavedRef.current();
-        clearRound();
+        if (thenReplay) replayDrill();
+        else clearRound();
       })
       .catch((err: unknown) => {
         setSaveNote(err instanceof Error ? err.message : "Could not save this round.");
@@ -503,6 +513,10 @@ export default function DribbleLab({
     setSecondsLeft(30);
     showGoRef.current = true;
     setShowGo(true);
+    setPrep("off");
+    setArmTitle("");
+    setShowCircle(false);
+    settingsRef.current.learnSize = true;
     publishDrill(false);
   }
 
@@ -510,6 +524,7 @@ export default function DribbleLab({
     if (phaseRef.current !== "drill") return;
     showGoRef.current = false;
     setShowGo(false);
+    settingsRef.current.learnSize = false;
     phaseRef.current = "drill-result";
     setPhase("drill-result");
     const round = drillRef.current;
@@ -575,21 +590,63 @@ export default function DribbleLab({
     setPhase("placing");
   }
 
-  function commitPlacement() {
+  function startDrillCountdown() {
+    closeCalibrate();
+    setShowCircle(false);
+    armStageRef.current = "countdown";
+    setPrep("countdown");
+    setArmTitle("Drill starting");
+    armStartRef.current = performance.now();
+    armTextRef.current = "3";
+    setArmText("3");
+    showGoRef.current = false;
+    setShowGo(false);
+    if (soundRef.current) playCountTick("3");
+    phaseRef.current = "arming";
+    setPhase("arming");
+  }
+
+  function startDrillPrep() {
     const id = drillIdRef.current;
-    if (!id || phaseRef.current !== "placing") return;
+    if (!id) return;
     drillRef.current = new DrillRound(id, tuningRef.current);
+    setRoundKind("drill");
     setRunning(false);
+    setDrillResult(null);
+    rememberPending(null);
+    setSaveNote(null);
     armStartRef.current = performance.now();
     armTextRef.current = "3";
     setArmText("3");
     showGoRef.current = false;
     setShowGo(false);
     closeCalibrate();
+    if (modeRef.current === "demo") {
+      armStageRef.current = "countdown";
+      setPrep("countdown");
+      setArmTitle("Drill starting");
+      setShowCircle(false);
+    } else {
+      armStageRef.current = "position";
+      setPrep("position");
+      setArmTitle("Get in position — ball in the circle");
+      setShowCircle(true);
+    }
     if (soundRef.current) playCountTick("3");
     phaseRef.current = "arming";
     setPhase("arming");
     publishDrill(false);
+  }
+
+  function replayDrill() {
+    if (!drillIdRef.current) return;
+    setSaving(false);
+    startDrillPrep();
+  }
+
+  function commitPlacement() {
+    if (!drillIdRef.current || phaseRef.current !== "placing") return;
+    startDrillPrep();
   }
 
   function stopDrillEarly() {
@@ -630,6 +687,10 @@ export default function DribbleLab({
     showGoRef.current = false;
     setShowGo(false);
     closeCalibrate();
+    armStageRef.current = "countdown";
+    setPrep("countdown");
+    setArmTitle("");
+    setShowCircle(false);
     if (soundRef.current) playCountTick("3");
     phaseRef.current = "arming";
     setPhase("arming");
@@ -812,6 +873,7 @@ export default function DribbleLab({
       debug,
       mirrored: mode === "demo" || actualFacing === "user",
       calibrating: calibratingRef.current,
+      learnSize: phase === "drill",
     };
     swapRef.current = swapSides;
     zonesRef.current = zones;
@@ -835,6 +897,7 @@ export default function DribbleLab({
     stopCameraRef.current = stopCamera;
     onFrameRef.current = (now: number) => {
       if (phaseRef.current === "arming") {
+        if (armStageRef.current === "acquire") return;
         const elapsed = now - armStartRef.current;
         const label = armLabel(elapsed);
         if (label !== armTextRef.current) {
@@ -842,7 +905,19 @@ export default function DribbleLab({
           setArmText(label);
           if (soundRef.current && label !== "3") playCountTick(label);
         }
-        if (elapsed >= ARM_MS) beginChallenge(now);
+        if (elapsed >= ARM_MS) {
+          if (armStageRef.current === "position") {
+            armStageRef.current = "acquire";
+            setPrep("acquire");
+            setArmTitle("");
+            armTextRef.current = "";
+            setArmText("");
+            setShowCircle(true);
+            openCalibrate();
+            return;
+          }
+          beginChallenge(now);
+        }
         return;
       }
       if (phaseRef.current !== "challenge" && phaseRef.current !== "drill") return;
@@ -886,13 +961,15 @@ export default function DribbleLab({
             ? circleHitsRect(ball.x, ball.y, ball.r, rect)
             : false;
         const center = coast.to;
-        const grown = {
-          x: rect.x - rect.w * 0.15,
-          y: rect.y - rect.h * 0.15,
-          w: rect.w * 1.3,
-          h: rect.h * 1.3,
-        };
-        const clearlyOutside = center != null && !circleHitsRect(center.x, center.y, 0, grown);
+        const bottom = rect.y + rect.h;
+        const floorEdge = bottom >= stageH * 0.96;
+        let exit: "none" | "below" | "side" | "above" = "none";
+        if (center) {
+          if (center.y > bottom) exit = "below";
+          else if (center.y < rect.y) exit = "above";
+          else if (center.x < rect.x || center.x > rect.x + rect.w) exit = "side";
+        }
+        const outside = exit !== "none";
         const holding = round.holding();
         const hitBox = box;
         const hitLabel = liveLabel(
@@ -902,7 +979,7 @@ export default function DribbleLab({
         );
         scored = holding
           ? round.updateHold(presentInside, now)
-          : round.update(swept || presentInside, now, clearlyOutside);
+          : round.update((swept || presentInside) && !outside, now, exit, floorEdge);
         if (scored) {
           flashRef.current += 1;
           const burstId = flashRef.current;
@@ -1041,7 +1118,10 @@ export default function DribbleLab({
             onBallRef.current(ball, stageW, stageH, nowFrame),
           onCalibrate: (update) => {
             if (update.sample) {
-              applyBall({ ...update.sample.target, ...update.sample });
+              const sample = { ...update.sample.target, ...update.sample };
+              const duringRun = armStageRef.current === "acquire";
+              applyBall(sample, !duringRun);
+              if (duringRun) startDrillCountdown();
               return;
             }
             setCalProgress(update.progress);
@@ -1131,6 +1211,8 @@ export default function DribbleLab({
           phase={phase}
           secondsLeft={secondsLeft}
           armText={armText}
+          armTitle={armTitle}
+          showCircle={showCircle}
           showGo={showGo}
           best={best?.score ?? null}
           finalScore={finalScore}
@@ -1262,7 +1344,7 @@ export default function DribbleLab({
             preview,
             showBox:
               roundKind === "drill" &&
-              (phase === "arming" || phase === "drill") &&
+              (phase === "drill" || (phase === "arming" && prep === "countdown")) &&
               drillView != null,
             box: drillView?.box ?? null,
             label: drillView?.label ?? "",
@@ -1304,8 +1386,10 @@ export default function DribbleLab({
                       savePlayerIdRef.current = id;
                       setSavePlayerId(id);
                     },
-                    onSave: savePending,
+                    onSave: () => savePending(false),
+                    onSaveAgain: () => savePending(true),
                     onDiscard: discardPending,
+                    onAgain: replayDrill,
                   },
             onOpen: () => {
               setDrillOpen((open) => !open);

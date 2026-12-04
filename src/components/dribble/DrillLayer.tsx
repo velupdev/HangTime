@@ -13,7 +13,9 @@ export type SavePrompt = {
   note: string | null;
   onPlayer: (id: number) => void;
   onSave: () => void;
+  onSaveAgain: () => void;
   onDiscard: () => void;
+  onAgain: () => void;
 };
 
 export type DrillChrome = {
@@ -411,6 +413,25 @@ function SaveRoundCard({
           data-testid="dribble-save-round"
         >
           {prompt.saving ? "Saving…" : "Save to roster"}
+        </Button>
+        <Button
+          size="lg"
+          className="w-full"
+          onClick={prompt.onSaveAgain}
+          disabled={prompt.saving || prompt.playerId == null}
+          data-testid="dribble-save-again"
+        >
+          Save & go again
+        </Button>
+        <Button
+          size="lg"
+          variant="outline"
+          className="w-full"
+          onClick={prompt.onAgain}
+          disabled={prompt.saving}
+          data-testid="dribble-discard-again"
+        >
+          Discard & go again
         </Button>
         <Button
           size="lg"
