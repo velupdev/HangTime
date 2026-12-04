@@ -98,6 +98,25 @@ export function sourceToDisplay(
   return { x: dx, y: dy };
 }
 
+/**
+ * A point in the upright camera image (0–1 across that image) mapped into the
+ * stage (0–1), using the same cover crop as the picture on screen.
+ * Cropped-away edges land outside 0–1. The visible picture always fills the stage.
+ */
+export function imageNormToStage(
+  nx: number,
+  ny: number,
+  imageW: number,
+  imageH: number,
+  stageW: number,
+  stageH: number,
+  mirrored = false,
+): { x: number; y: number } {
+  const transform = coverTransform(imageW, imageH, stageW, stageH);
+  const display = sourceToDisplay(nx * imageW, ny * imageH, transform, mirrored, stageW);
+  return { x: display.x / stageW, y: display.y / stageH };
+}
+
 export function displayToSource(
   x: number,
   y: number,

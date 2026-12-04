@@ -157,7 +157,9 @@ function parsePounds(value: unknown): PoundCount | null {
 }
 
 function parseHold(value: unknown): number | null {
-  if (value === 1000 || value === 2000 || value === 3000) return value;
+  if (value === 300 || value === 600 || value === 1000 || value === 2000 || value === 3000) {
+    return value;
+  }
   return null;
 }
 

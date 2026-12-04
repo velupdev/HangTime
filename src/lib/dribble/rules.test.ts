@@ -1,6 +1,7 @@
 import { describe, expect, it } from "./expect-shim.ts";
 import {
   coverTransform,
+  imageNormToStage,
   displayToSource,
   fitTransform,
   orientedSize,
@@ -76,6 +77,16 @@ describe("cover mapping", () => {
     expect(back.y).toBeCloseTo(1400, 0);
     const unmirrored = sourceToDisplay(200, 1400, transform, false, stageW);
     expect(offCenter.x).toBeCloseTo(stageW - unmirrored.x, 0);
+  });
+
+  it("keeps the bottom of a side-cropped camera image on the bottom of the screen", () => {
+    const bottom = imageNormToStage(0.5, 1, 1080, 1440, 390, 844, false);
+    expect(bottom.y).toBeCloseTo(1, 2);
+    expect(bottom.x).toBeCloseTo(0.5, 2);
+    const wide = imageNormToStage(0.5, 1, 1080, 1920, 800, 450, false);
+    expect(wide.y).toBeGreaterThan(1);
+    const croppedTop = imageNormToStage(0.5, 0, 1080, 1920, 800, 450, false);
+    expect(croppedTop.y).toBeLessThan(0);
   });
 
   it("mirrors the front camera and round-trips a tap", () => {
