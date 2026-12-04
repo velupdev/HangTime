@@ -282,6 +282,22 @@ describe("hit detection", () => {
     expect(round.cue()).toBe("Cross");
   });
 
+  it("counts a ball that is still touching the box on the way down", () => {
+    const hits = new TargetHits();
+    expect(hits.push(false, 0, "left-hip", "below")).toBe(false);
+    expect(hits.push(true, 200, "left-hip", "none", false, true)).toBe(true);
+    expect(hits.push(true, 260, "left-hip", "none", false, true)).toBe(false);
+  });
+
+  it("counts the next downward dribble that starts while the ball is still in the box", () => {
+    const hits = new TargetHits();
+    expect(hits.push(false, 0, "left-hip", "below")).toBe(false);
+    expect(hits.push(true, 200, "left-hip", "none", false, true)).toBe(true);
+    expect(hits.push(false, 280, "left-hip", "below")).toBe(false);
+    expect(hits.push(true, 400, "left-hip", "none", false, false)).toBe(false);
+    expect(hits.push(true, 560, "left-hip", "none", false, true)).toBe(true);
+  });
+
   it("does not count a ball that leaves through the top and comes back down", () => {
     const round = new DrillRound("pound-crossover", { pounds: 1 });
     expect(round.update(false, 0, "below")).toBe(false);

@@ -453,6 +453,8 @@ export class TargetHits {
   private armed = false;
   private latched = false;
   private scored = false;
+  /** The ball rose through this box after it was armed. The next downward move is a new dribble. */
+  private roseInside = false;
   private lastCountAt = new Map<string, number>();
 
   reset() {
@@ -460,6 +462,7 @@ export class TargetHits {
     this.armed = false;
     this.latched = false;
     this.scored = false;
+    this.roseInside = false;
     this.lastCountAt.clear();
   }
 
@@ -475,6 +478,7 @@ export class TargetHits {
     if (boxKey !== this.boxKey) {
       this.boxKey = boxKey;
       this.scored = false;
+      this.roseInside = false;
       if (overlapping && !rearms) {
         this.latched = true;
         this.armed = false;
@@ -484,13 +488,24 @@ export class TargetHits {
       }
       return false;
     }
-    if (!overlapping || rearms) {
+    if (!overlapping) {
       if (rearms) this.armed = true;
       this.latched = false;
+      this.roseInside = false;
       return false;
     }
-    // One dribble is one count. The way back up through the same box does not score.
-    if (!this.armed || this.latched || !movingDown) {
+    // One dribble is one count. Rising back through the box does not score.
+    // The next move downward, even if the ball never left the box, does.
+    if (!movingDown) {
+      this.roseInside = true;
+      this.latched = true;
+      return false;
+    }
+    if (this.roseInside && this.armed) {
+      this.latched = false;
+      this.roseInside = false;
+    }
+    if (!this.armed || this.latched) {
       this.latched = true;
       return false;
     }
@@ -501,6 +516,7 @@ export class TargetHits {
     }
     this.latched = true;
     this.armed = false;
+    this.roseInside = false;
     this.scored = true;
     this.lastCountAt.set(boxKey, now);
     return true;
