@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type RefObject } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
 import {
   Camera,
   CircleHelp,
@@ -24,7 +24,7 @@ import {
 import { Button } from "@/components/dribble/ui/button";
 import { cn } from "@/lib/utils";
 import { bounceWord, resultDetail, resultTitle } from "@/lib/dribble/challenge";
-import { CALIBRATE_CIRCLE } from "@/lib/dribble/calibrate";
+import { calibrateDiameterFraction, CALIBRATE_CIRCLE } from "@/lib/dribble/calibrate";
 import { cssColor, type ColorTarget } from "@/lib/dribble/color";
 import type { CameraState, SessionMode, SessionPhase } from "@/lib/dribble/status";
 import { statusLine } from "@/lib/dribble/status";
@@ -152,6 +152,21 @@ function SessionChrome({
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(true);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [circleWidth, setCircleWidth] = useState(12);
+  useEffect(() => {
+    const node = frameRef.current;
+    if (!node) return;
+    const measure = () => {
+      const box = node.getBoundingClientRect();
+      if (box.width < 2 || box.height < 2) return;
+      setCircleWidth(calibrateDiameterFraction(box.width, box.height) * 100);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const running = phase === "free" || phase === "challenge" || phase === "drill";
   const status = statusLine({
     mode,
@@ -170,7 +185,7 @@ function SessionChrome({
     "px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]";
 
   return (
-    <div className="pointer-events-none absolute inset-0">
+    <div ref={frameRef} className="pointer-events-none absolute inset-0">
       <div
         className={`absolute inset-x-0 top-0 pt-[max(0.5rem,env(safe-area-inset-top))] ${safeX}`}
       >
@@ -287,8 +302,8 @@ function SessionChrome({
             style={{
               left: `${CALIBRATE_CIRCLE.cx * 100}%`,
               top: `${CALIBRATE_CIRCLE.cy * 100}%`,
-              width: `${CALIBRATE_CIRCLE.radius * 200}vmin`,
-              height: `${CALIBRATE_CIRCLE.radius * 200}vmin`,
+              width: `${circleWidth}%`,
+              aspectRatio: "1",
             }}
           >
             <svg viewBox="0 0 100 100" className="h-full w-full">
@@ -305,11 +320,11 @@ function SessionChrome({
                 transform="rotate(-90 50 50)"
               />
             </svg>
-            <p className="absolute inset-x-0 top-1/2 -translate-y-1/2 px-4 text-center text-sm font-bold text-paper drop-shadow-[0_2px_0_rgba(0,0,0,0.65)]">
-              {ballReady ? "Ball set" : "Hold the ball here"}
-            </p>
           </div>
-          <div className="pointer-events-auto absolute inset-x-0 top-[78%] flex justify-center gap-2 px-4">
+          <p className="absolute inset-x-4 top-[72%] text-center text-sm font-bold text-paper drop-shadow-[0_2px_0_rgba(0,0,0,0.65)]">
+            {ballReady ? "Ball set" : "Stand where you'll dribble and hold the ball in the circle"}
+          </p>
+          <div className="pointer-events-auto absolute inset-x-0 top-[84%] flex justify-center gap-2 px-4">
             <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onRetapColor}>
               Tap the ball instead
             </Button>

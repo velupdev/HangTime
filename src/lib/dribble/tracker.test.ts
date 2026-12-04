@@ -193,6 +193,8 @@ describe("ColorTracker", () => {
     const tol = toleranceFromLevel(0.45);
     const red = { h: ORANGE_BALL.h + tol.hue + 3, s: 0.8, v: 0.5 };
     expect(matchesRgb(hsvToRgb(red.h, red.s, red.v).r, hsvToRgb(red.h, red.s, red.v).g, hsvToRgb(red.h, red.s, red.v).b, ORANGE_BALL, tol, true)).toBe(false);
+    const dull = hsvToRgb(ORANGE_BALL.h, 0.28, 0.35);
+    expect(matchesRgb(dull.r, dull.g, dull.b, ORANGE_BALL, tol, true)).toBe(false);
   });
 
   it("samples a tap on the ball and rejects a gray wall", () => {

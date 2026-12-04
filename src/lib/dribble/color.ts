@@ -141,11 +141,15 @@ export function matchesHsv(
   tol: ColorTolerance,
   relax = false,
 ): boolean {
-  if (hsv.s < (relax ? 0.26 : 0.38)) return false;
-  if (hsv.v < (relax ? 0.08 : 0.16)) return false;
   if (hueDistance(hsv.h, target.h) > tol.hue) return false;
-  const sat = relax ? tol.sat + 0.1 : tol.sat;
-  const val = relax ? tol.val + 0.12 : tol.val;
+  // Dark cloth in warm light is a dull orange. Stay near the ball's own saturation.
+  const satDrop = Math.min(tol.sat, relax ? 0.2 : 0.26);
+  const minSat = Math.max(relax ? 0.36 : 0.44, target.s - satDrop);
+  if (hsv.s < minSat) return false;
+  const valDrop = relax ? Math.min(tol.val, 0.42) : Math.min(tol.val, 0.5);
+  if (hsv.v < Math.max(relax ? 0.14 : 0.2, target.v - valDrop)) return false;
+  const sat = relax ? tol.sat + 0.06 : tol.sat;
+  const val = relax ? tol.val + 0.08 : tol.val;
   if (hsv.s < target.s - sat) return false;
   if (hsv.s > target.s + sat + 0.25) return false;
   if (hsv.v < target.v - val) return false;

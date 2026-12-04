@@ -211,6 +211,7 @@ describe("screen sides", () => {
 describe("hit detection", () => {
   it("counts a box once until the ball leaves and comes back", () => {
     const round = new DrillRound("right-pound");
+    expect(round.update(false, 900, true)).toBe(false);
     expect(round.update(true, 1000)).toBe(true);
     expect(round.hits).toBe(1);
     expect(round.step()).toEqual({ side: "right", height: "hip" });
@@ -218,11 +219,38 @@ describe("hit detection", () => {
     expect(round.update(true, 1200)).toBe(false);
     expect(round.hits).toBe(1);
     expect(round.update(false, 1300)).toBe(false);
-    expect(round.update(true, 1600)).toBe(true);
+    expect(round.update(true, 1400)).toBe(false);
+    expect(round.update(false, 1500, true)).toBe(false);
+    expect(round.update(true, 1700)).toBe(true);
     expect(round.hits).toBe(2);
-    expect(round.bestSplitMs).toBe(600);
-    expect(round.averageSplitMs()).toBe(600);
+    expect(round.bestSplitMs).toBe(700);
+    expect(round.averageSplitMs()).toBe(700);
     expect(round.step()).toEqual({ side: "right", height: "floor" });
+  });
+
+  it("does not count a ball that is held still inside an active box", () => {
+    const round = new DrillRound("pound-crossover", { pounds: 1 });
+    expect(round.cue()).toBe("Right ×2");
+    for (let t = 0; t <= 500; t += 50) expect(round.update(true, t)).toBe(false);
+    expect(round.hits).toBe(0);
+    expect(round.cue()).toBe("Right ×2");
+  });
+
+  it("counts two entries and ignores a ball that was already inside", () => {
+    const entered = new DrillRound("pound-crossover", { pounds: 1 });
+    expect(entered.update(false, 0, true)).toBe(false);
+    expect(entered.update(true, 200)).toBe(true);
+    expect(entered.update(false, 280, true)).toBe(false);
+    expect(entered.update(true, 500)).toBe(true);
+    expect(entered.hits).toBe(2);
+
+    const waiting = new DrillRound("right-pound");
+    expect(waiting.update(true, 0)).toBe(false);
+    expect(waiting.update(true, 100)).toBe(false);
+    expect(waiting.hits).toBe(0);
+    expect(waiting.update(false, 200, true)).toBe(false);
+    expect(waiting.update(true, 400)).toBe(true);
+    expect(waiting.hits).toBe(1);
   });
 
   it("pounds twice on the right, crosses, then twice on the left", () => {
@@ -232,9 +260,10 @@ describe("hit detection", () => {
     expect(bounceMatchesStep(round.step(), "right")).toBe(true);
 
     const land = (side: "left" | "right" | "center", at: number) => {
-      const scored = round.update(bounceMatchesStep(round.step(), side), at);
-      round.update(false, at + 40);
-      return scored;
+      const overlapping = bounceMatchesStep(round.step(), side);
+      if (!overlapping) return round.update(false, at, true);
+      round.update(false, at - 40, true);
+      return round.update(true, at);
     };
 
     expect(land("left", 1000)).toBe(false);
@@ -270,8 +299,8 @@ describe("hit detection", () => {
 
   it("adds one hip touch for each extra pound before the cross", () => {
     const land = (round: DrillRound, at: number) => {
+      round.update(false, at - 40, true);
       expect(round.update(true, at)).toBe(true);
-      round.update(false, at + 20);
     };
     const two = new DrillRound("pound-crossover", { pounds: 2 });
     expect(two.cue()).toBe("Right ×3");
@@ -320,8 +349,8 @@ describe("hit detection", () => {
     const round = new DrillRound("crossover");
     const seen = [round.step()];
     for (let i = 0; i < 4; i++) {
-      expect(round.update(true, i * 500)).toBe(true);
-      expect(round.update(false, i * 500 + 100)).toBe(false);
+      expect(round.update(false, i * 500, true)).toBe(false);
+      expect(round.update(true, i * 500 + 40)).toBe(true);
       seen.push(round.step());
     }
     expect(seen.map((step) => `${step.side}-${step.height}`)).toEqual([

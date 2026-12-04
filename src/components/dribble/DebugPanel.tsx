@@ -76,7 +76,7 @@ function DebugPanel({
           <p className="font-display text-4xl leading-none tabular-nums">{Math.round(hud.fps)}</p>
         </div>
         <p className="text-right text-sm font-semibold">
-          {hud.found ? "Ball in view" : "No ball"}
+          {hud.coasting ? "Coasting through a bounce" : hud.found ? "Ball in view" : "No ball"}
           <span className="mt-1 block text-xs font-medium text-paper/70">Watching {axis}</span>
         </p>
       </div>
