@@ -99,6 +99,22 @@ export function poundHipHits(pounds: PoundCount): number {
   return pounds + 1;
 }
 
+/** Air stall stays in the code. Turn this on when its tracking is ready to show. */
+export const AIR_STALL_ENABLED = false;
+
+const DRILL_ORDER: DrillId[] = [
+  "right-pound",
+  "left-pound",
+  "crossover",
+  "pound-crossover",
+  "air-stall",
+];
+
+/** Drills a player can start. Hidden drills stay out of every picker and list. */
+export function listedDrills(): DrillId[] {
+  return DRILL_ORDER.filter((id) => id !== "air-stall" || AIR_STALL_ENABLED);
+}
+
 export const DRILL_INFO: Record<DrillId, { name: string; blurb: string }> = {
   "right-pound": {
     name: "Right-hand pound",

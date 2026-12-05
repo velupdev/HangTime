@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/dribble/ui/button";
 import { Slider } from "@/components/dribble/ui/slider";
-import { DRILL_INFO, type DrillId, type NormRect, type PoundCount } from "@/lib/dribble/drills";
+import { DRILL_INFO, listedDrills, type DrillId, type NormRect, type PoundCount } from "@/lib/dribble/drills";
 import type { DrillRecord } from "@/lib/dribble/storage";
 
 export type PreviewBox = { key: string; label: string; box: NormRect };
@@ -65,14 +65,6 @@ export type DrillChrome = {
   signedIn: boolean;
 };
 
-const ORDER: DrillId[] = [
-  "right-pound",
-  "left-pound",
-  "crossover",
-  "pound-crossover",
-  "air-stall",
-];
-
 function DrillPicker({ drill }: { drill: DrillChrome }) {
   if (!drill.open) return null;
   return (
@@ -111,7 +103,7 @@ function DrillPicker({ drill }: { drill: DrillChrome }) {
             )}
           </div>
           <ul className="mt-3 space-y-1 text-sm font-semibold text-paper/70">
-            {ORDER.map((id) => (
+            {listedDrills().map((id) => (
               <li key={id}>
                 {DRILL_INFO[id].name}
                 <span className="ml-2 text-xs font-medium tracking-wide text-hoop uppercase">
@@ -124,11 +116,10 @@ function DrillPicker({ drill }: { drill: DrillChrome }) {
       ) : (
         <>
       <p className="mt-2 text-sm leading-snug text-paper/80">
-        Front camera, about waist height, so you can see the screen. Frame your hips and the floor.
-        Your right hand is on the right side of the picture.
+        Front camera, so you can see the screen. Hold the ball on your body — chest if you're shorter, hips if you're taller — and step until the circle fills up. That sets your distance. Use the same spot every time. Your right hand is on the right side of the picture.
       </p>
       <div className="mt-3 flex flex-col gap-2">
-        {ORDER.map((id) => {
+        {listedDrills().map((id) => {
           const info = DRILL_INFO[id];
           const best = drill.bests[id];
           return (

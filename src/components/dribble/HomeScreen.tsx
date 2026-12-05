@@ -9,9 +9,9 @@ import type { BestRecord } from "@/lib/dribble/storage";
 import type { PlayerRow } from "@/lib/plus/server";
 
 const steps = [
-  "Use the front camera, about 6 feet away, propped near waist height so you can see the screen.",
+  "Use the front camera, propped so you can see the screen.",
   "Frame your hips and the floor. Your right hand is on the right side of the picture.",
-  "Tap the ball on the screen once, then pick a drill or just count bounces.",
+  "When a drill or the timer starts, hold the ball on your body. Chest if you're shorter, hips if you're taller. Step forward or back until the circle fills up. That sets your distance. Use the same spot every time.",
 ];
 
 function formatWhen(iso: string): string {
@@ -193,7 +193,7 @@ function HomeScreen({
               </p>
               <p className="mt-1 text-sm leading-snug">
                 Target drills with split times, saved to a player: Right-hand pound, Left-hand
-                pound, Crossover, Pound crossover, and Air stall.
+                pound, Crossover, and Pound crossover.
               </p>
               <div className="mt-3 flex flex-col gap-2">
                 {signedIn ? null : (
