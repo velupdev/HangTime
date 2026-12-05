@@ -16,6 +16,7 @@ import {
   tapSamplesColor,
 } from "@/lib/dribble/color-pick";
 import {
+  AIR_STALL_ENABLED,
   BounceCoast,
   DrillRound,
   FLOOR_CANVAS,
@@ -67,7 +68,7 @@ import {
   type Tuning,
 } from "@/lib/dribble/storage";
 import type { PlayerRow } from "@/lib/plus/server";
-import type { CameraState, SessionMode, SessionPhase } from "@/lib/dribble/status";
+import { CALIBRATE_DIRECTIONS, type CameraState, type SessionMode, type SessionPhase } from "@/lib/dribble/status";
 import {
   EMPTY_HUD,
   VisionSession,
@@ -572,6 +573,7 @@ export default function DribbleLab({
   }
 
   function enterPlacement(id: DrillId) {
+    if (id === "air-stall" && !AIR_STALL_ENABLED) return;
     if (!plusRef.current) {
       setDrillOpen(true);
       return;
@@ -638,7 +640,7 @@ export default function DribbleLab({
     } else {
       armStageRef.current = "position";
       setPrep("position");
-      setArmTitle("Get in position — ball in the circle");
+      setArmTitle(CALIBRATE_DIRECTIONS);
       setShowCircle(true);
     }
     if (soundRef.current) playCountTick("3");
@@ -704,7 +706,7 @@ export default function DribbleLab({
     } else {
       armStageRef.current = "position";
       setPrep("position");
-      setArmTitle("Get in position — ball in the circle");
+      setArmTitle(CALIBRATE_DIRECTIONS);
       setShowCircle(true);
     }
     if (soundRef.current) playCountTick("3");

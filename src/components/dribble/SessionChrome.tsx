@@ -26,8 +26,13 @@ import { cn } from "@/lib/utils";
 import { bounceWord, resultDetail, resultTitle } from "@/lib/dribble/challenge";
 import { calibrateDiameterFraction, CALIBRATE_CIRCLE } from "@/lib/dribble/calibrate";
 import { cssColor, type ColorTarget } from "@/lib/dribble/color";
-import type { CameraState, SessionMode, SessionPhase } from "@/lib/dribble/status";
-import { statusLine } from "@/lib/dribble/status";
+import {
+  CALIBRATE_DIRECTIONS,
+  statusLine,
+  type CameraState,
+  type SessionMode,
+  type SessionPhase,
+} from "@/lib/dribble/status";
 import type { HudSnapshot } from "@/lib/dribble/visionSession";
 
 function DockButton({ className, ...props }: ComponentProps<typeof Button>) {
@@ -364,10 +369,10 @@ function SessionChrome({
           </div>
           {calibrating ? (
             <p
-              className="absolute inset-x-4 top-[58%] text-center font-display text-3xl leading-tight font-extrabold tracking-wide text-white uppercase sm:text-4xl"
+              className="absolute inset-x-4 top-[58%] text-center text-lg leading-snug font-bold text-white sm:text-xl"
               style={{ textShadow: "0 3px 0 #111, 0 0 10px #111" }}
             >
-              Hold the ball in the circle
+              {CALIBRATE_DIRECTIONS}
             </p>
           ) : null}
         </div>
