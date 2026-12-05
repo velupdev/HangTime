@@ -1,6 +1,5 @@
-/** Shown before a drill or the 30-second timer locks the ball. */
-export const CALIBRATE_DIRECTIONS =
-  "Hold the ball on your body. Chest if you're shorter, hips if you're taller. Step forward or back until the circle fills up. That sets your distance from the camera. Use the same spot every time.";
+/** One short line over the camera, above the circle, during the countdown and the lock. */
+export const CALIBRATE_CUE = "Hold the ball to your body and put it in the circle.";
 
 export type SessionPhase =
   "idle" | "placing" | "arming" | "free" | "challenge" | "result" | "drill" | "drill-result";

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/dribble/ui/button";
 import { Slider } from "@/components/dribble/ui/slider";
@@ -149,6 +150,51 @@ function DrillPicker({ drill }: { drill: DrillChrome }) {
   );
 }
 
+/** Largest font that keeps every line inside the box, with a thin inset. */
+function fitBoxLabel(label: HTMLElement, box: HTMLElement) {
+  const margin = 6;
+  const maxW = Math.max(8, box.clientWidth - margin * 2);
+  const maxH = Math.max(8, box.clientHeight - margin * 2);
+  label.style.width = `${maxW}px`;
+  label.style.maxHeight = `${maxH}px`;
+  let lo = 8;
+  let hi = Math.max(lo, Math.min(maxH * 0.82, maxW * 0.46));
+  let best = lo;
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2;
+    label.style.fontSize = `${mid}px`;
+    const overflows = label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > maxH + 1;
+    if (overflows) hi = mid;
+    else {
+      best = mid;
+      lo = mid;
+    }
+  }
+  label.style.fontSize = `${best}px`;
+}
+
+function BoxLabel({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const label = ref.current;
+    const box = label?.parentElement;
+    if (!label || !box) return;
+    const fit = () => fitBoxLabel(label, box);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <p
+      ref={ref}
+      className="relative max-w-full overflow-hidden text-center font-display leading-tight font-extrabold tracking-normal text-white uppercase [text-shadow:0_2px_0_rgba(0,0,0,0.55)]"
+    >
+      {text}
+    </p>
+  );
+}
+
 function TargetBox({
   box,
   label,
@@ -185,9 +231,7 @@ function TargetBox({
           data-testid="dribble-hold-fill"
         />
       ) : null}
-      <p className="relative px-1 font-display text-3xl leading-none font-extrabold tracking-wide text-white uppercase [text-shadow:0_2px_0_rgba(0,0,0,0.55)]">
-        {label}
-      </p>
+      <BoxLabel text={label} />
     </div>
   );
 }
@@ -273,7 +317,7 @@ function PlacementDock({
   if (!drill.placing) return null;
   return (
     <section
-      className="pointer-events-auto max-h-[34vh] overflow-y-auto rounded-2xl bg-ink/75 px-3 py-2 text-paper shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm"
+      className="pointer-events-auto relative z-50 max-h-[34vh] overflow-y-auto rounded-2xl bg-ink/45 px-3 py-2 text-paper shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-[2px]"
       data-testid="dribble-placement"
     >
       <div className="flex items-center justify-between gap-2">

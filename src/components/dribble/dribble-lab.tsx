@@ -68,7 +68,7 @@ import {
   type Tuning,
 } from "@/lib/dribble/storage";
 import type { PlayerRow } from "@/lib/plus/server";
-import { CALIBRATE_DIRECTIONS, type CameraState, type SessionMode, type SessionPhase } from "@/lib/dribble/status";
+import type { CameraState, SessionMode, SessionPhase } from "@/lib/dribble/status";
 import {
   EMPTY_HUD,
   VisionSession,
@@ -640,7 +640,7 @@ export default function DribbleLab({
     } else {
       armStageRef.current = "position";
       setPrep("position");
-      setArmTitle(CALIBRATE_DIRECTIONS);
+      setArmTitle("");
       setShowCircle(true);
     }
     if (soundRef.current) playCountTick("3");
@@ -706,7 +706,7 @@ export default function DribbleLab({
     } else {
       armStageRef.current = "position";
       setPrep("position");
-      setArmTitle(CALIBRATE_DIRECTIONS);
+      setArmTitle("");
       setShowCircle(true);
     }
     if (soundRef.current) playCountTick("3");
