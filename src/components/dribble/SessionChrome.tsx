@@ -27,7 +27,7 @@ import { bounceWord, resultDetail, resultTitle } from "@/lib/dribble/challenge";
 import { calibrateDiameterFraction, CALIBRATE_CIRCLE } from "@/lib/dribble/calibrate";
 import { cssColor, type ColorTarget } from "@/lib/dribble/color";
 import {
-  CALIBRATE_DIRECTIONS,
+  CALIBRATE_CUE,
   statusLine,
   type CameraState,
   type SessionMode,
@@ -295,7 +295,7 @@ function SessionChrome({
           </div>
         ) : null}
         {drill.placing ? (
-          <div className="pointer-events-auto mt-2">
+          <div className="pointer-events-auto relative z-50 mt-2">
             {adjustOpen ? (
               <PlacementDock drill={drill} onHide={() => setAdjustOpen(false)} />
             ) : (
@@ -351,6 +351,12 @@ function SessionChrome({
               aspectRatio: "1",
             }}
           >
+            <p
+              className="absolute bottom-full left-1/2 mb-3 w-[min(20rem,88vw)] -translate-x-1/2 text-center text-lg leading-snug font-bold text-white"
+              style={{ textShadow: "0 2px 0 #111, 0 0 8px #111" }}
+            >
+              {CALIBRATE_CUE}
+            </p>
             <svg viewBox="0 0 100 100" className="h-full w-full">
               <circle cx="50" cy="50" r="40" fill="none" stroke="#111" strokeWidth="18" />
               <circle cx="50" cy="50" r="40" fill="none" stroke="#fff" strokeWidth="10" />
@@ -367,14 +373,6 @@ function SessionChrome({
               />
             </svg>
           </div>
-          {calibrating ? (
-            <p
-              className="absolute inset-x-4 top-[58%] text-center text-lg leading-snug font-bold text-white sm:text-xl"
-              style={{ textShadow: "0 3px 0 #111, 0 0 10px #111" }}
-            >
-              {CALIBRATE_DIRECTIONS}
-            </p>
-          ) : null}
         </div>
       ) : null}
       {showGo && (phase === "challenge" || phase === "drill") ? (
