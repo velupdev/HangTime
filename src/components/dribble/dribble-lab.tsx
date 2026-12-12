@@ -6,7 +6,7 @@ import { SessionChrome } from "@/components/dribble/SessionChrome";
 import { playBounce, playCountTick, playHit, playStall, primeAudio } from "@/lib/dribble/beep";
 import { ARM_MS, CHALLENGE_MS, armLabel, challengeSecondsLeft } from "@/lib/dribble/challenge";
 import { openCamera, stopStream, trackFrameRate, type Facing } from "@/lib/dribble/camera";
-import { parseFpsQuery } from "@/lib/dribble/frameRate";
+import { DEFAULT_FPS, parseFpsQuery } from "@/lib/dribble/frameRate";
 import { cssColor, ORANGE_BALL, sampleIsSkin, type ColorTarget } from "@/lib/dribble/color";
 import {
   RETAP_PROMPT,
@@ -139,10 +139,11 @@ export default function DribbleLab({
     if (typeof window === "undefined") return false;
     return new URLSearchParams(window.location.search).get("debug") === "1";
   });
-  const [requestedFps] = useState<number | null>(() => {
+  const [fpsAsked] = useState<number | null>(() => {
     if (typeof window === "undefined") return null;
     return parseFpsQuery(window.location.search);
   });
+  const requestedFps = fpsAsked ?? DEFAULT_FPS;
   const [cameraFps, setCameraFps] = useState<number | null>(null);
   const [sound, setSound] = useState(true);
   const [hud, setHud] = useState<HudSnapshot>(EMPTY_HUD);
@@ -1273,7 +1274,7 @@ export default function DribbleLab({
           debug={debug}
           sound={sound}
           hud={hud}
-          fpsAsked={requestedFps}
+          fpsAsked={fpsAsked}
           cameraFps={cameraFps}
           demoTruth={
             mode === "demo" && demoTruth != null && (counting || count > 0)
