@@ -1,6 +1,6 @@
 export type Facing = "user" | "environment";
 
-/** Video constraints. `fps` null is the shipped camera: 30fps, and no higher. */
+/** Video constraints. `fps` null is the fallback camera: 30fps, and no higher. */
 export function cameraVideoConstraints(facing: Facing, fps: number | null): MediaTrackConstraints {
   const front = facing === "user";
   return {

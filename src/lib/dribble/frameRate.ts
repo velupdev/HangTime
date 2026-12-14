@@ -11,13 +11,24 @@ export const NOMINAL_FRAME_MS = 1000 / NOMINAL_FPS;
 export const FPS_MIN = 15;
 export const FPS_MAX = 120;
 
-/** `?fps=60` on /dribble. Missing or unusable values leave the camera alone. */
+/** What /dribble asks the camera for when `fps` is missing or unusable. */
+export const DEFAULT_FPS = 60;
+
+/**
+ * `?fps=` on /dribble. Missing or unusable values return null so the readout
+ * can stay quiet. The camera still asks for {@link DEFAULT_FPS} in that case.
+ */
 export function parseFpsQuery(search: string): number | null {
   const raw = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("fps");
   if (raw == null || raw.trim() === "") return null;
   const value = Number(raw);
   if (!Number.isFinite(value) || value <= 0) return null;
   return clampFps(value);
+}
+
+/** Rate to request. No `fps` query is 60. `?fps=30` opts out. */
+export function requestedFps(search: string): number {
+  return parseFpsQuery(search) ?? DEFAULT_FPS;
 }
 
 export function clampFps(value: number): number {

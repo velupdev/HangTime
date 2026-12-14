@@ -10,6 +10,7 @@ import {
   NOMINAL_FRAME_MS,
   parseFpsQuery,
   perNominalFrame,
+  requestedFps,
   sampleAlpha,
 } from "./frameRate.ts";
 import { BallSizeMemory } from "./tracker.ts";
@@ -28,13 +29,19 @@ function fakeStream(facing: "user" | "environment", frameRate: number): MediaStr
 }
 
 describe("optional camera frame rate", () => {
-  it("leaves the camera constraints alone unless fps is in the url", () => {
+  it("asks for 60 unless fps is in the url", () => {
     expect(parseFpsQuery("")).toBeNull();
     expect(parseFpsQuery("?debug=1")).toBeNull();
     expect(parseFpsQuery("?fps=")).toBeNull();
     expect(parseFpsQuery("?fps=nope")).toBeNull();
     expect(parseFpsQuery("?fps=0")).toBeNull();
+    expect(requestedFps("")).toBe(60);
+    expect(requestedFps("?debug=1")).toBe(60);
+    expect(requestedFps("?fps=")).toBe(60);
+    expect(requestedFps("?fps=nope")).toBe(60);
+    expect(requestedFps("?fps=30")).toBe(30);
     expect(parseFpsQuery("?fps=60")).toBe(60);
+    expect(requestedFps("?fps=60")).toBe(60);
     expect(parseFpsQuery("?debug=1&fps=120")).toBe(120);
     expect(parseFpsQuery("?fps=240")).toBe(120);
     expect(parseFpsQuery("?fps=10")).toBe(15);
@@ -47,8 +54,11 @@ describe("optional camera frame rate", () => {
     expect(back.width).toEqual({ ideal: 1280 });
     expect(back.height).toEqual({ ideal: 720 });
 
-    const asked = cameraVideoConstraints("user", 60);
+    const asked = cameraVideoConstraints("user", requestedFps(""));
     expect(asked.frameRate).toEqual({ ideal: 60 });
+    expect(cameraVideoConstraints("user", requestedFps("?fps=30")).frameRate).toEqual({
+      ideal: 30,
+    });
     expect(asked.width).toEqual(front.width);
     expect(asked.height).toEqual(front.height);
     expect(asked.facingMode).toEqual(front.facingMode);
