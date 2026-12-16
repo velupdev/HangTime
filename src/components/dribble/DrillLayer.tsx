@@ -1,8 +1,15 @@
 import { useLayoutEffect, useRef } from "react";
 import { Link } from "@tanstack/react-router";
+import { Play } from "lucide-react";
 import { Button } from "@/components/dribble/ui/button";
 import { Slider } from "@/components/dribble/ui/slider";
-import { DRILL_INFO, listedDrills, type DrillId, type NormRect, type PoundCount } from "@/lib/dribble/drills";
+import {
+  DRILL_INFO,
+  listedDrills,
+  type DrillId,
+  type NormRect,
+  type PoundCount,
+} from "@/lib/dribble/drills";
 import type { DrillRecord } from "@/lib/dribble/storage";
 
 export type PreviewBox = { key: string; label: string; box: NormRect };
@@ -66,11 +73,19 @@ export type DrillChrome = {
   signedIn: boolean;
 };
 
-function DrillPicker({ drill }: { drill: DrillChrome }) {
+function DrillPicker({
+  drill,
+  onCount,
+  countDisabled,
+}: {
+  drill: DrillChrome;
+  onCount: () => void;
+  countDisabled: boolean;
+}) {
   if (!drill.open) return null;
   return (
     <section
-      className="pointer-events-auto max-h-[min(18rem,40dvh)] overflow-y-auto rounded-2xl bg-ink/92 p-3 text-paper"
+      className="pointer-events-auto max-h-[min(28rem,62dvh)] overflow-y-auto rounded-2xl bg-ink/92 p-3 text-paper"
       data-testid="dribble-drill-picker"
     >
       <div className="flex items-center justify-between gap-2">
@@ -82,26 +97,38 @@ function DrillPicker({ drill }: { drill: DrillChrome }) {
       {drill.locked ? (
         <div className="mt-3" data-testid="dribble-plus-prompt">
           <p className="text-sm leading-snug text-paper/85">
-            Target drills and saved player history come with HangTime Plus. The counter and
+            Target drills need HangTime Plus. Saved roster history does too. The counter and the
             30-second challenge stay free.
           </p>
           <div className="mt-3 flex flex-col gap-2">
             {drill.signedIn ? (
               <Link
                 to="/plus"
-                className="inline-flex h-12 items-center justify-center rounded-2xl bg-hoop text-base font-semibold text-ink"
+                className="inline-flex h-12 cursor-pointer items-center justify-center rounded-2xl bg-hoop text-base font-semibold text-ink"
+                data-testid="dribble-plus-signin"
               >
-                Upgrade to Plus
+                Sign up for HangTime Plus
               </Link>
             ) : (
               <a
-                href="/login?callbackURL=/dribble"
-                className="inline-flex h-12 items-center justify-center rounded-2xl bg-hoop text-base font-semibold text-ink"
+                href="/login?callbackURL=/plus"
+                className="inline-flex h-12 cursor-pointer items-center justify-center rounded-2xl bg-hoop text-base font-semibold text-ink"
                 data-testid="dribble-plus-signin"
               >
-                Sign in
+                Sign up for HangTime Plus
               </a>
             )}
+            <Button
+              size="lg"
+              variant="paper"
+              className="w-full"
+              onClick={onCount}
+              disabled={countDisabled}
+              data-testid="dribble-plus-start-counting"
+            >
+              <Play aria-hidden />
+              Start counting
+            </Button>
           </div>
           <ul className="mt-3 space-y-1 text-sm font-semibold text-paper/70">
             {listedDrills().map((id) => (
@@ -116,34 +143,42 @@ function DrillPicker({ drill }: { drill: DrillChrome }) {
         </div>
       ) : (
         <>
-      <p className="mt-2 text-sm leading-snug text-paper/80">
-        Front camera, so you can see the screen. Hold the ball on your body — chest if you're shorter, hips if you're taller — and step until the circle fills up. That sets your distance. Use the same spot every time. Your right hand is on the right side of the picture.
-      </p>
-      <div className="mt-3 flex flex-col gap-2">
-        {listedDrills().map((id) => {
-          const info = DRILL_INFO[id];
-          const best = drill.bests[id];
-          return (
-            <Button
-              key={id}
-              size="default"
-              variant="sun"
-              className="h-auto w-full flex-col items-start gap-0 px-3 py-2 text-left"
-              onClick={() => drill.onStart(id)}
-              data-testid={`dribble-start-${id}`}
-            >
-              <span className="text-base">{info.name}</span>
-              <span className="text-xs font-medium text-ink/70">
-                {info.blurb}
-                {best ? ` · Best ${best.hits} hits` : ""}
-              </span>
-            </Button>
-          );
-        })}
-      </div>
-      <Button size="sm" variant="ghost" className="mt-3 w-full bg-white/10" onClick={drill.onSwap}>
-        {drill.swap ? "Swap sides is on" : "Swap sides"}
-      </Button>
+          <p className="mt-2 text-sm leading-snug text-paper/80">
+            Front camera, so you can see the screen. Hold the ball on your body — chest if you're
+            shorter, hips if you're taller — and step until the circle fills up. That sets your
+            distance. Use the same spot every time. Your right hand is on the right side of the
+            picture.
+          </p>
+          <div className="mt-3 flex flex-col gap-2">
+            {listedDrills().map((id) => {
+              const info = DRILL_INFO[id];
+              const best = drill.bests[id];
+              return (
+                <Button
+                  key={id}
+                  size="default"
+                  variant="sun"
+                  className="h-auto w-full flex-col items-start gap-0 px-3 py-2 text-left"
+                  onClick={() => drill.onStart(id)}
+                  data-testid={`dribble-start-${id}`}
+                >
+                  <span className="text-base">{info.name}</span>
+                  <span className="text-xs font-medium text-ink/70">
+                    {info.blurb}
+                    {best ? ` · Best ${best.hits} hits` : ""}
+                  </span>
+                </Button>
+              );
+            })}
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="mt-3 w-full bg-white/10"
+            onClick={drill.onSwap}
+          >
+            {drill.swap ? "Swap sides is on" : "Swap sides"}
+          </Button>
         </>
       )}
     </section>
@@ -307,13 +342,7 @@ function RangeControl({
   );
 }
 
-function PlacementDock({
-  drill,
-  onHide,
-}: {
-  drill: DrillChrome;
-  onHide: () => void;
-}) {
+function PlacementDock({ drill, onHide }: { drill: DrillChrome; onHide: () => void }) {
   if (!drill.placing) return null;
   return (
     <section
@@ -506,12 +535,7 @@ function DrillLayer({ drill }: { drill: DrillChrome }) {
           })
         : null}
       {live ? (
-        <TargetBox
-          box={live}
-          label={drill.label}
-          tone="active"
-          holdFraction={drill.holdFraction}
-        />
+        <TargetBox box={live} label={drill.label} tone="active" holdFraction={drill.holdFraction} />
       ) : null}
       {drill.hitBurst ? (
         <TargetBox

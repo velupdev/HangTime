@@ -34,3 +34,34 @@ export function statusLine(input: {
   }
   return input.found ? "Ball locked" : "Looking for the ball";
 }
+
+/**
+ * Camera is up and nothing else owns the middle of the picture.
+ * The center "Pick your drill" button uses this, and stays up while the
+ * drill list is open so the bottom row doesn't grow a second Drills control.
+ */
+export function cameraAwaitingDrillChoice(input: {
+  mode: SessionMode;
+  phase: SessionPhase;
+  cameraState: CameraState;
+  calibrating: boolean;
+  showCircle: boolean;
+  ballReady: boolean;
+  armTap: boolean;
+  placing: boolean;
+}): boolean {
+  if (input.mode !== "camera") return false;
+  if (input.phase !== "idle") return false;
+  if (input.cameraState !== "on" && input.cameraState !== "starting") return false;
+  if (input.placing || input.calibrating || input.showCircle || input.ballReady || input.armTap) {
+    return false;
+  }
+  return true;
+}
+
+/** Center drill button. Hidden while the drill list itself is open. */
+export function showPickDrillButton(
+  input: Parameters<typeof cameraAwaitingDrillChoice>[0] & { pickerOpen: boolean },
+): boolean {
+  return cameraAwaitingDrillChoice(input) && !input.pickerOpen;
+}
