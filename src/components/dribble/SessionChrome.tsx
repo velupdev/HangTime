@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentProps, type RefObject } from
 import {
   Camera,
   CircleHelp,
+  Ellipsis,
   Home,
   Palette,
   Play,
@@ -28,6 +29,8 @@ import { calibrateDiameterFraction, CALIBRATE_CIRCLE } from "@/lib/dribble/calib
 import { cssColor, type ColorTarget } from "@/lib/dribble/color";
 import {
   CALIBRATE_CUE,
+  cameraAwaitingDrillChoice,
+  showPickDrillButton,
   statusLine,
   type CameraState,
   type SessionMode,
@@ -199,6 +202,34 @@ function SessionChrome({
     if (drill.placing) setAdjustOpen(true);
   }, [drill.placing]);
   const primary = phase === "arming" ? "Cancel" : running ? "Stop" : "Start counting";
+  const cameraIdle = cameraAwaitingDrillChoice({
+    mode,
+    phase,
+    cameraState,
+    calibrating,
+    showCircle,
+    ballReady,
+    armTap,
+    placing: drill.placing,
+  });
+  const showPick = showPickDrillButton({
+    mode,
+    phase,
+    cameraState,
+    calibrating,
+    showCircle,
+    ballReady,
+    armTap,
+    placing: drill.placing,
+    pickerOpen: drill.open,
+  });
+  const countDisabled = !sourceReady && phase !== "arming" && !running;
+  function pressPrimary() {
+    if (phase === "idle") drill.onClose();
+    onPrimary();
+  }
+  const rowBtn =
+    "h-[3.25rem] flex-col gap-0.5 px-0.5 text-[11px] leading-none whitespace-normal [&_svg]:size-4";
   const safeX =
     "px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]";
 
@@ -251,24 +282,25 @@ function SessionChrome({
         </div>
         {fpsAsked != null ? (
           <p className="mt-1 w-fit rounded-full bg-ink/75 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-paper/90">
-            {formatFps(fpsAsked)} asked · {formatFps(cameraFps)} camera · {formatFps(hud.fps)} running
+            {formatFps(fpsAsked)} asked · {formatFps(cameraFps)} camera · {formatFps(hud.fps)}{" "}
+            running
           </p>
         ) : null}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {tapMessage || status ? (
-          <p
-            className="flex max-w-[18rem] items-center gap-2 rounded-full bg-ink/80 px-3 py-1.5 text-sm font-semibold text-paper"
-            role="status"
-          >
-            {calibrated ? (
-              <span
-                className="size-4 shrink-0 rounded-full border border-paper"
-                style={{ background: cssColor(target) }}
-                aria-hidden
-              />
-            ) : null}
-            {tapMessage ?? status}
-          </p>
+            <p
+              className="flex max-w-[18rem] items-center gap-2 rounded-full bg-ink/80 px-3 py-1.5 text-sm font-semibold text-paper"
+              role="status"
+            >
+              {calibrated ? (
+                <span
+                  className="size-4 shrink-0 rounded-full border border-paper"
+                  style={{ background: cssColor(target) }}
+                  aria-hidden
+                />
+              ) : null}
+              {tapMessage ?? status}
+            </p>
           ) : null}
           {mode === "demo" ? (
             <p className="rounded-full bg-mint px-3 py-1.5 text-sm font-bold text-ink">Practice</p>
@@ -289,7 +321,13 @@ function SessionChrome({
             <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onRetapColor}>
               Tap the ball instead
             </Button>
-            <Button size="sm" variant="ghost" className="bg-ink/80" onClick={onResetOrange} data-testid="dribble-reset-orange">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="bg-ink/80"
+              onClick={onResetOrange}
+              data-testid="dribble-reset-orange"
+            >
               Reset to orange
             </Button>
           </div>
@@ -382,6 +420,20 @@ function SessionChrome({
           </p>
         </div>
       ) : null}
+      {showPick ? (
+        <div className="absolute inset-0 z-10 flex items-center justify-center px-5">
+          <Button
+            size="lg"
+            className="pointer-events-auto h-[4.5rem] max-w-full rounded-full px-7 font-display text-[1.65rem] tracking-wide shadow-[0_8px_0_rgba(0,0,0,0.45)]"
+            onClick={drill.onOpen}
+            disabled={!sourceReady}
+            data-testid="dribble-pick-drill"
+          >
+            <Target aria-hidden className="size-7" />
+            Pick your drill
+          </Button>
+        </div>
+      ) : null}
 
       {mode === "camera" && cameraState === "error" ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-5">
@@ -443,7 +495,7 @@ function SessionChrome({
       ) : null}
 
       <div
-        className={`pointer-events-none absolute inset-x-0 bottom-0 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${safeX}`}
+        className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${safeX}`}
       >
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/55 to-transparent" />
         <div className="relative flex flex-col gap-2">
@@ -466,83 +518,104 @@ function SessionChrome({
               />
             </div>
           ) : null}
-          <DrillPicker drill={drill} />
+          <DrillPicker drill={drill} onCount={pressPrimary} countDisabled={countDisabled} />
           {drill.placing ? null : (
-          <>
-          <div className="pointer-events-auto flex flex-col gap-2 landscape:flex-row landscape:items-center">
-            <Button
-              size="default"
-              className="h-12 w-full landscape:w-44 landscape:shrink-0"
-              variant={running || phase === "arming" ? "coral" : "primary"}
-              onClick={onPrimary}
-              disabled={!sourceReady && phase !== "arming" && !running}
-            >
-              {running || phase === "arming" ? <Square aria-hidden /> : <Play aria-hidden />}
-              {primary}
-            </Button>
-            <div className="grid grid-cols-4 gap-2 landscape:flex landscape:min-w-0 landscape:flex-1">
-              <DockButton
-                onClick={drill.onOpen}
-                disabled={!sourceReady || phase === "drill"}
-                data-testid="dribble-drills"
+            <>
+              <div
+                className={cn(
+                  "pointer-events-auto grid gap-2",
+                  cameraIdle ? "grid-cols-4" : "grid-cols-5",
+                )}
               >
-                <Target aria-hidden />
-                Drills
-              </DockButton>
-              <DockButton
-                onClick={onChallenge}
-                disabled={
-                  !sourceReady || phase === "arming" || phase === "challenge" || phase === "drill"
-                }
-              >
-                <Timer aria-hidden />
-                30s
-              </DockButton>
-              <DockButton onClick={onReset}>
-                <RotateCcw aria-hidden />
-                Reset
-              </DockButton>
-              <DockButton onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen}>
-                {moreOpen ? "Less" : "More"}
-              </DockButton>
-            </div>
-          </div>
-          {moreOpen ? (
-            <div className="pointer-events-auto grid grid-cols-3 gap-2">
-              <DockButton
-                onClick={mode === "demo" ? onRetryCamera : onFlip}
-                disabled={mode === "camera" && cameraState !== "on"}
-              >
-                <Camera aria-hidden />
-                {mode === "demo" ? "Camera" : "Flip"}
-              </DockButton>
-              <DockButton
-                onClick={onToggleColor}
-                disabled={!sourceReady}
-                aria-pressed={calibrating}
-                data-testid="dribble-calibrate"
-              >
-                <Palette aria-hidden />
-                Calibrate ball
-              </DockButton>
-              <DockButton onClick={onToggleDebug} aria-pressed={debug}>
-                <SlidersHorizontal aria-hidden />
-                {debug ? "Hide" : "Tune"}
-              </DockButton>
-              <DockButton onClick={onToggleSound}>
-                {sound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
-                {sound ? "Sound" : "Muted"}
-              </DockButton>
-              <DockButton onClick={onHelp}>
-                <CircleHelp aria-hidden />
-                Help
-              </DockButton>
-              <DockButton onClick={drill.onResetBoxes} data-testid="dribble-reset-boxes-menu">
-                Reset boxes
-              </DockButton>
-            </div>
-          ) : null}
-          </>
+                <DockButton
+                  onClick={pressPrimary}
+                  disabled={countDisabled}
+                  data-testid="dribble-start-counting"
+                  className={cn(rowBtn, (running || phase === "arming") && "bg-coral text-paper")}
+                >
+                  {running || phase === "arming" ? <Square aria-hidden /> : <Play aria-hidden />}
+                  <span className="text-center leading-[1.05]">
+                    {primary === "Start counting" ? (
+                      <>
+                        Start
+                        <br />
+                        counting
+                      </>
+                    ) : (
+                      primary
+                    )}
+                  </span>
+                </DockButton>
+                {cameraIdle ? null : (
+                  <DockButton
+                    onClick={drill.onOpen}
+                    disabled={!sourceReady || phase === "drill"}
+                    data-testid="dribble-drills"
+                    className={rowBtn}
+                  >
+                    <Target aria-hidden />
+                    Drills
+                  </DockButton>
+                )}
+                <DockButton
+                  className={rowBtn}
+                  onClick={onChallenge}
+                  disabled={
+                    !sourceReady || phase === "arming" || phase === "challenge" || phase === "drill"
+                  }
+                >
+                  <Timer aria-hidden />
+                  30s
+                </DockButton>
+                <DockButton className={rowBtn} onClick={onReset}>
+                  <RotateCcw aria-hidden />
+                  Reset
+                </DockButton>
+                <DockButton
+                  className={rowBtn}
+                  onClick={() => setMoreOpen((open) => !open)}
+                  aria-expanded={moreOpen}
+                >
+                  <Ellipsis aria-hidden />
+                  {moreOpen ? "Less" : "More"}
+                </DockButton>
+              </div>
+              {moreOpen ? (
+                <div className="pointer-events-auto grid grid-cols-3 gap-2">
+                  <DockButton
+                    onClick={mode === "demo" ? onRetryCamera : onFlip}
+                    disabled={mode === "camera" && cameraState !== "on"}
+                  >
+                    <Camera aria-hidden />
+                    {mode === "demo" ? "Camera" : "Flip"}
+                  </DockButton>
+                  <DockButton
+                    onClick={onToggleColor}
+                    disabled={!sourceReady}
+                    aria-pressed={calibrating}
+                    data-testid="dribble-calibrate"
+                  >
+                    <Palette aria-hidden />
+                    Calibrate ball
+                  </DockButton>
+                  <DockButton onClick={onToggleDebug} aria-pressed={debug}>
+                    <SlidersHorizontal aria-hidden />
+                    {debug ? "Hide" : "Tune"}
+                  </DockButton>
+                  <DockButton onClick={onToggleSound}>
+                    {sound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
+                    {sound ? "Sound" : "Muted"}
+                  </DockButton>
+                  <DockButton onClick={onHelp}>
+                    <CircleHelp aria-hidden />
+                    Help
+                  </DockButton>
+                  <DockButton onClick={drill.onResetBoxes} data-testid="dribble-reset-boxes-menu">
+                    Reset boxes
+                  </DockButton>
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       </div>
